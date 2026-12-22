@@ -6,6 +6,7 @@ Amounts are kept in kopecks inside SQL and converted to rubles at the edge
 
 import re
 import sqlite3
+from datetime import date
 from functools import cache
 
 from app import db, ledger
@@ -78,8 +79,15 @@ def pnl_rows(conn: sqlite3.Connection, date_from: str, date_to: str) -> list[dic
     return _rows(conn, "pnl", _params(date_from, date_to))
 
 
-def stock(conn: sqlite3.Connection, as_of: str) -> dict:
-    """Stock and its FIFO value as of a date (end of the selected period)."""
+def today() -> date:
+    return date.today()
+
+
+def stock(conn: sqlite3.Connection, date_to: str) -> dict:
+    """Stock and its FIFO value at the end of the period, but never later than today."""
+    today_iso = today().isoformat()
+    as_of = min(date_to, today_iso)
+    as_of_date = date.fromisoformat(as_of)
     products = []
     for p in conn.execute("SELECT id, name FROM products ORDER BY name").fetchall():
         result = ledger.compute(conn, p["id"], until=as_of)
@@ -87,12 +95,9 @@ def stock(conn: sqlite3.Connection, as_of: str) -> dict:
             r["id"]: r["purchase_date"]
             for r in conn.execute("SELECT id, purchase_date FROM purchases WHERE product_id = ?", (p["id"],))
         }
-        products.append({
-            "product_id": p["id"],
-            "product": p["name"],
-            "quantity": result.stock_quantity,
-            "value": result.stock_value_kop / 100,
-            "lots": [
+        # money is frozen since the purchase, even if the unit came back via a return
+        lots = sorted(
+            (
                 {
                     "purchase_id": lot.purchase_id,
                     "purchase_date": purchase_dates[lot.purchase_id],
@@ -101,14 +106,34 @@ def stock(conn: sqlite3.Connection, as_of: str) -> dict:
                     "quantity": lot.quantity,
                     "unit_cost": lot.unit_cost_kop / 100,
                     "value": lot.value_kop / 100,
+                    "age_days": (as_of_date - date.fromisoformat(purchase_dates[lot.purchase_id])).days,
                 }
                 for lot in result.remaining_lots
-            ],
+            ),
+            key=lambda lot: lot["purchase_date"],
+        )
+        qty = result.stock_quantity
+        products.append({
+            "product_id": p["id"],
+            "product": p["name"],
+            "quantity": qty,
+            "value": result.stock_value_kop / 100,
+            "avg_cost": round(result.stock_value_kop / qty / 100, 2) if qty else None,
+            "oldest_purchase_date": lots[0]["purchase_date"] if lots else None,
+            "max_age_days": lots[0]["age_days"] if lots else None,
+            "lots": lots,
         })
+    products.sort(key=lambda p: p["value"], reverse=True)
+    in_stock = [p for p in products if p["quantity"]]
+    oldest = max(in_stock, key=lambda p: p["max_age_days"], default=None)
     return {
         "as_of": as_of,
+        "is_today": as_of == today_iso,
         "quantity": sum(p["quantity"] for p in products),
         "value": round(sum(p["value"] for p in products), 2),
+        "products_in_stock": len(in_stock),
+        "products_total": len(products),
+        "oldest": {"product": oldest["product"], "age_days": oldest["max_age_days"]} if oldest else None,
         "products": products,
     }
 

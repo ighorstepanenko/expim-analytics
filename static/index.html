@@ -63,6 +63,12 @@
   .modal h3 { margin: 0 0 4px; }
   .modal .formula { color: var(--muted); margin-bottom: 12px; }
   .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head h2 { margin: 0; }
+  .lot-row td { background: #fafbfc; color: var(--muted); font-size: 13px; }
+  .lot-row td:first-child { padding-left: 28px; }
+  .share { display: inline-block; width: 60px; height: 6px; background: #eef1f4; border-radius: 3px; margin-right: 8px; vertical-align: middle; overflow: hidden; }
+  .share span { display: block; height: 100%; background: var(--accent); }
   .section-row td { background: #f4f6f8; font-weight: 600; text-align: left; }
 </style>
 </head>
@@ -114,7 +120,10 @@
   <!-- STOCK -->
   <section id="tab-stock" class="hidden">
     <div class="kpis" id="stockKpis"></div>
-    <div class="card"><h2>Остатки по партиям FIFO <small id="stockAsOf"></small></h2><div id="tblStock"></div></div>
+    <div class="card">
+      <div class="card-head"><h2>Остатки по товарам <small id="stockAsOf"></small> <small>· клик по товару — партии FIFO</small></h2>
+        <input type="search" id="stockSearch" placeholder="Поиск товара" oninput="renderStockTable()"></div>
+      <div id="tblStock"></div></div>
   </section>
 
   <!-- SALES -->
@@ -293,7 +302,7 @@ async function loadOverview() {
     kpi("Выручка", rub(t.net_revenue), t.returns ? `продажи ${rub(t.gross_revenue)} − возвраты ${rub(t.returns)}` : `${t.sold_qty} шт. продано`, () => showBreakdown("revenue")),
     kpi("Себестоимость (FIFO)", rub(t.cogs), t.net_revenue ? `${pct(Math.round(t.cogs / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("cogs")),
     kpi("Расходы площадок", rub(t.expenses), t.net_revenue ? `${pct(Math.round(t.expenses / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("expenses")),
-    kpi("Деньги в остатках", rub(t.stock_value), `${t.stock_qty} шт. на ${fmtDate(d.stock.as_of)}`, () => switchTab("stock")),
+    kpi("Вложено в остатки", rub(t.stock_value), `${t.stock_qty} шт. по цене закупки, на ${asOfLabel(d.stock)}`, () => switchTab("stock")),
     kpi("Потери от возвратов", `<span class="${t.returns_loss ? "neg" : ""}">${rub(t.returns_loss)}</span>`, `${t.returned_qty} шт. возвращено, брак ${rub(t.write_offs)}`, () => showBreakdown("returns_loss")),
   );
 
@@ -395,20 +404,55 @@ async function loadReturns() {
 }
 
 // ---------------------------------------------------------------- stock
+const asOfLabel = (s) => `${fmtDate(s.as_of)}${s.is_today ? " (сегодня)" : ""}`;
+const daysLabel = (n) => n == null ? "—" : `${n} дн.`;
+
 async function loadStock() {
   const d = await api("/api/stock?" + new URLSearchParams({ date_to: period().date_to }));
-  $("#stockAsOf").textContent = `· на ${fmtDate(d.as_of)}`;
+  state.stock = d;
+  $("#stockAsOf").textContent = `· на ${asOfLabel(d)}`;
   const k = $("#stockKpis"); k.innerHTML = "";
-  k.append(kpi("Деньги в остатках", rub(d.value), `${d.quantity} шт.`, null, "main"));
-  d.products.forEach(p => k.append(kpi(esc(p.product), rub(p.value), `${p.quantity} шт.`)));
-  const rows = d.products.flatMap(p => p.lots.length ? p.lots.map(l => ({ product: p.product, ...l })) : [{ product: p.product, empty: true }]);
-  mount("#tblStock", table([
-    { key: "product", title: "Товар", l: true },
-    { key: "purchase_date", title: "Партия от", l: true, render: r => r.empty ? `<span class="muted">нет остатка</span>` : fmtDate(r.purchase_date) + (r.via_return ? ` <span class="badge restock">вернулась ${fmtDate(r.arrived)}</span>` : "") },
-    { key: "quantity", title: "Кол-во", render: r => r.quantity ?? "" },
-    { key: "unit_cost", title: "Цена закупки", render: r => r.empty ? "" : rub(r.unit_cost) },
-    { key: "value", title: "Стоимость", render: r => r.empty ? "" : rub(r.value) },
-  ], rows, { foot: { product: "Итого", quantity: d.quantity, value: rub(d.value) } }));
+  k.append(
+    kpi("Вложено в остатки", rub(d.value), "непроданный товар по цене закупки (FIFO)", null, "main"),
+    kpi("Штук на складе", d.quantity, `на ${asOfLabel(d)}`),
+    kpi("Товаров в наличии", `${d.products_in_stock} из ${d.products_total}`, d.products_total - d.products_in_stock ? `${d.products_total - d.products_in_stock} закончились` : "всё в наличии"),
+    kpi("Самая старая партия", daysLabel(d.oldest?.age_days), d.oldest ? `${esc(d.oldest.product)}: деньги заморожены с даты закупки` : "остатков нет"),
+  );
+  renderStockTable();
+}
+
+function renderStockTable() {
+  const d = state.stock;
+  const q = ($("#stockSearch").value || "").trim().toLowerCase();
+  const products = d.products.filter(p => !q || p.product.toLowerCase().includes(q));
+  state.stockOpen ??= new Set();
+  let html = `<table><thead><tr><th class="l">Товар</th><th>Кол-во</th><th>Средняя цена закупки</th><th>Стоимость</th>
+    <th>Доля остатков</th><th>Партий</th><th class="l">Старейшая партия</th></tr></thead><tbody>`;
+  for (const p of products) {
+    const open = state.stockOpen.has(p.product_id);
+    const share = d.value ? Math.round(p.value / d.value * 1000) / 10 : 0;
+    html += `<tr class="click" data-pid="${p.product_id}">
+      <td class="l">${p.lots.length ? (open ? "▾ " : "▸ ") : "&nbsp;&nbsp; "}${esc(p.product)}</td>
+      <td>${p.quantity || `<span class="muted">нет</span>`}</td><td>${rub(p.avg_cost)}</td><td>${rub(p.value)}</td>
+      <td><span class="share"><span style="width:${share}%"></span></span>${pct(share)}</td>
+      <td>${p.lots.length || ""}</td>
+      <td class="l">${p.oldest_purchase_date ? `${fmtDate(p.oldest_purchase_date)} · ${daysLabel(p.max_age_days)}` : ""}</td></tr>`;
+    if (open) {
+      for (const l of p.lots) {
+        html += `<tr class="lot-row"><td class="l">Партия от ${fmtDate(l.purchase_date)}${l.via_return ? ` <span class="badge restock">вернулась ${fmtDate(l.arrived)}</span>` : ""}</td>
+          <td>${l.quantity}</td><td>${rub(l.unit_cost)}</td><td>${rub(l.value)}</td><td></td><td></td><td class="l">${daysLabel(l.age_days)}</td></tr>`;
+      }
+    }
+  }
+  if (!products.length) html += `<tr><td colspan="7" class="l muted">Ничего не найдено</td></tr>`;
+  html += `</tbody><tfoot><tr><td class="l">Итого${q ? " (все товары)" : ""}</td><td>${d.quantity}</td><td></td><td>${rub(d.value)}</td><td>100%</td><td></td><td></td></tr></tfoot></table>`;
+  const box = $("#tblStock");
+  box.innerHTML = html;
+  box.querySelectorAll("tr[data-pid]").forEach(tr => tr.addEventListener("click", () => {
+    const id = +tr.dataset.pid;
+    state.stockOpen.has(id) ? state.stockOpen.delete(id) : state.stockOpen.add(id);
+    renderStockTable();
+  }));
 }
 
 // ---------------------------------------------------------------- operations

@@ -1,15 +1,22 @@
 """End-to-end tests: assignment data -> SQL reports -> API, including sync of returns."""
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app import reports
 from app.main import create_app
 
 PERIOD = {"date_from": "2026-12-01", "date_to": "2026-12-31"}
 
 
+TODAY = date(2026, 12, 22)
+
+
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(reports, "today", lambda: TODAY)
     return TestClient(create_app(tmp_path / "test.db"))
 
 
@@ -30,6 +37,15 @@ def test_pnl_matches_assignment_data(client):
 
     by_mp = {m["marketplace"]: m["profit"] for m in data["by_marketplace"]}
     assert by_mp == {"ozon": 1410, "wb": 200}
+
+
+def test_stock_is_shown_as_of_today_when_period_ends_in_future(client):
+    future = client.get("/api/stock", params={"date_to": "2026-12-31"}).json()
+    assert (future["as_of"], future["is_today"]) == ("2026-12-22", True)
+
+    past = client.get("/api/stock", params={"date_to": "2026-12-05"}).json()  # before sales of 06.12 and 07.12
+    assert (past["as_of"], past["is_today"]) == ("2026-12-05", False)
+    assert (past["quantity"], past["value"]) == (7, 1000 * 2 + 600 * 5)
 
 
 def test_breakdown_lines_sum_up_to_metric(client):
