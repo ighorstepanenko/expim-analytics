@@ -59,7 +59,7 @@
   .toast { position: fixed; right: 20px; bottom: 20px; background: #1c2733; color: #fff; padding: 12px 16px; border-radius: 8px; max-width: 440px; box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 20; white-space: pre-line; }
   .toast.error { background: var(--neg); }
   .modal-bg { position: fixed; inset: 0; background: rgba(20,30,40,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; z-index: 10; overflow-y: auto; }
-  .modal { background: #fff; border-radius: 12px; width: min(1000px, 100%); padding: 20px 24px; }
+  .modal { background: #fff; border-radius: 12px; width: min(1000px, 100%); padding: 20px 24px; overflow-x: auto; }
   .modal h3 { margin: 0 0 4px; }
   .modal .formula { color: var(--muted); margin-bottom: 12px; }
   .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
@@ -239,7 +239,7 @@ async function showBreakdown(metric, filters = {}, subtitle = "") {
       html += `<tr class="${l.sale_id ? "click" : ""}" ${l.sale_id ? `onclick="showSale(${l.sale_id})"` : ""}>
         <td class="l">${fmtDate(l.op_date)}</td><td class="l">${esc(l.label)}</td><td class="l">${esc(l.marketplace)}</td>
         <td class="l">${esc(l.product)}</td><td>${l.quantity ?? ""}</td><td>${l.unit != null ? rub(l.unit) : ""}</td>
-        <td class="${signCls(l.amount)}">${rub(l.amount)}</td></tr>`;
+        <td class="${signCls(d.polarity === "cost" ? -l.amount : l.amount)}">${rub(l.amount)}</td></tr>`;
     }
     if (!d.lines.length) html += `<tr><td colspan="7" class="l muted">Нет операций за период</td></tr>`;
     html += `</tbody><tfoot><tr><td colspan="6" class="l">Итого</td><td>${rub(d.total)}</td></tr></tfoot></table>`;
@@ -308,8 +308,10 @@ async function loadOverview() {
   if (mps.length) {
     const byShare = mps.filter(m => m.net_revenue > 0).map(m => ({ ...m, share: m.expenses / m.net_revenue * 100 })).sort((a, b) => b.share - a.share);
     if (byShare.length) ins.push(`Самая высокая доля расходов — <b>${esc(byShare[0].marketplace_name)}</b>: ${pct(Math.round(byShare[0].share * 10) / 10)} выручки (${rub(byShare[0].expenses)}).`);
-    const worstMp = [...mps].sort((a, b) => (a.margin ?? 0) - (b.margin ?? 0))[0];
-    if (mps.length > 1) ins.push(`Самая низкая маржа — <b>${esc(worstMp.marketplace_name)}</b>: ${pct(worstMp.margin)}.`);
+    mps.filter(m => !m.net_revenue && m.profit < 0).forEach(m =>
+      ins.push(`<span class="neg"><b>${esc(m.marketplace_name)}</b>: выручки за период нет (всё вернули), убыток ${rub(m.profit)}</span>.`));
+    const withMargin = mps.filter(m => m.margin != null).sort((a, b) => a.margin - b.margin);
+    if (withMargin.length > 1) ins.push(`Самая низкая маржа — <b>${esc(withMargin[0].marketplace_name)}</b>: ${pct(withMargin[0].margin)}.`);
   }
   if (t.returned_qty) ins.push(`Возвраты: ${t.returned_qty} шт., потери ${rub(t.returns_loss)} — подробнее во вкладке «Возвраты».`);
   ins.push(`В товарных остатках заморожено ${rub(t.stock_value)}.`);

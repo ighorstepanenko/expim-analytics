@@ -285,27 +285,30 @@ def breakdown(conn, metric: str, date_from: str, date_to: str, product_id=None, 
         formula = "Выручка − себестоимость − расходы − списания"
     else:  # returns_loss
         report = returns_report(conn, date_from, date_to)
-        result = []
-        for it in report["items"]:
+        logistics, sunk, write_offs = [], [], []
+        for it in sorted(report["items"], key=lambda i: (i["return_date"], i["id"])):
             if (product_id and it["product_id"] != product_id) or (marketplace and it["marketplace"] != marketplace):
                 continue
             base = {"op_date": it["return_date"], "marketplace": it["marketplace_name"], "product": it["product"],
                     "sale_id": it["sale_id"], "quantity": it["quantity"], "unit": None, "kind": it["disposition"]}
             sale_ref = it["sale_external_id"] or f"#{it['sale_id']}"
-            result.append({**base, "section": "Обратная логистика", "label": f"Возврат по {sale_ref}",
-                           "amount": it["return_logistics"]})
-            result.append({**base, "section": "Невозвратные расходы продажи",
-                           "label": f"Доля комиссии, логистики и рекламы продажи {sale_ref}",
-                           "amount": it["sunk_sale_expenses"]})
+            logistics.append({**base, "section": "Обратная логистика", "label": f"Возврат по {sale_ref}",
+                              "amount": it["return_logistics"]})
+            sunk.append({**base, "section": "Невозвратные расходы продажи",
+                         "label": f"Доля комиссии, логистики и рекламы продажи {sale_ref}",
+                         "amount": it["sunk_sale_expenses"]})
             if it["write_off"]:
-                result.append({**base, "section": "Списания", "label": f"Брак по {sale_ref}",
-                               "amount": it["write_off"]})
+                write_offs.append({**base, "section": "Списания", "label": f"Брак по {sale_ref}",
+                                   "amount": it["write_off"]})
+        result = logistics + sunk + write_offs
         formula = "Обратная логистика + невозвратные расходы исходной продажи + брак"
 
     return {
         "metric": metric,
         "title": METRICS[metric],
         "formula": formula,
+        # cost metrics: a positive amount is bad (shown red), income metrics: positive is good
+        "polarity": "income" if metric in ("revenue", "profit") else "cost",
         "total": round(sum(line["amount"] for line in result), 2),
         "lines": result,
     }
