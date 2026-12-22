@@ -89,6 +89,8 @@
   .legend.sold { background: var(--accent); } .legend.defect { background: var(--neg); } .legend.left { background: #dfe9e6; }
   .manual-panel { background: #f7f9fa; border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
   .manual-panel p { margin: 0 0 10px; font-size: 13px; }
+  .stock-table { table-layout: fixed; min-width: 860px; }
+  .stock-table td:first-child { white-space: normal; }
   .lot-row td { background: #fafbfc; color: var(--muted); font-size: 13px; }
   .lot-row td:first-child { padding-left: 28px; }
   .share { display: inline-block; width: 60px; height: 6px; background: #eef1f4; border-radius: 3px; margin-right: 8px; vertical-align: middle; overflow: hidden; }
@@ -493,7 +495,10 @@ function renderStockTable() {
   const q = ($("#stockSearch").value || "").trim().toLowerCase();
   const products = d.products.filter(p => !q || p.product.toLowerCase().includes(q));
   state.stockOpen ??= new Set();
-  let html = `<table><thead><tr><th class="l">Товар</th><th>Кол-во</th><th>Средняя цена закупки</th><th>Стоимость</th>
+  // fixed column widths: expanding lots (long labels with badges) must not shift the columns
+  let html = `<table class="stock-table"><colgroup><col style="width:28%"><col style="width:8%"><col style="width:15%">
+    <col style="width:12%"><col style="width:16%"><col style="width:7%"><col style="width:14%"></colgroup>
+    <thead><tr><th class="l">Товар</th><th>Кол-во</th><th>Средняя цена закупки</th><th>Стоимость</th>
     <th>Доля остатков</th><th>Партий</th><th class="l">Старейшая партия</th></tr></thead><tbody>`;
   for (const p of products) {
     const open = state.stockOpen.has(p.product_id);
