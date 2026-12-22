@@ -1,21 +1,21 @@
-"""Management reports built on top of db/reports.sql.
+"""Management reports: dashboard, stock, returns, operation lists and drill-downs.
 
-Amounts are kept in kopecks inside SQL and converted to rubles at the edge
-(keys ending with `_kop` become rubles without the suffix).
+Aggregates rows from db/reports.sql (via the reports repository). Amounts stay in
+kopecks during calculation and are converted to rubles at the end (`to_rub`).
 """
 
-import re
 import sqlite3
 from datetime import date, timedelta
-from functools import cache
 from typing import Any
 
-from app import clock, db, ledger
+from app.db.connection import Row
+from app.db.repositories import facts
+from app.db.repositories import reports as reports_repo
+from app.domain.errors import NotFoundError
+from app.domain.money import to_rub
+from app.services import ledger
 
-REPORTS_SQL = db.ROOT / "db" / "reports.sql"
 ALL_TIME = ("0001-01-01", "9999-12-31")
-
-Row = dict[str, Any]
 
 SUM_FIELDS = [
     "sold_qty",
@@ -45,31 +45,6 @@ EXPENSE_LABELS = {
 }
 
 
-@cache
-def queries() -> dict[str, str]:
-    text = REPORTS_SQL.read_text(encoding="utf-8")
-    parts = re.split(r"^-- name: (\w+)\s*$", text, flags=re.MULTILINE)
-    return {parts[i]: parts[i + 1].strip() for i in range(1, len(parts), 2)}
-
-
-def _params(date_from: str, date_to: str, product_id: int | None = None, marketplace: str | None = None) -> Row:
-    return {"date_from": date_from, "date_to": date_to, "product_id": product_id, "marketplace": marketplace}
-
-
-def _rows(conn: sqlite3.Connection, name: str, params: Row) -> list[Row]:
-    return [dict(r) for r in conn.execute(queries()[name], params)]
-
-
-def to_rub(row: Row) -> Row:
-    out = {}
-    for key, value in row.items():
-        if key.endswith("_kop"):
-            out[key[:-4]] = None if value is None else value / 100
-        else:
-            out[key] = value
-    return out
-
-
 def _margin(profit_kop: int, revenue_kop: int) -> float | None:
     return round(profit_kop / revenue_kop * 100, 1) if revenue_kop else None
 
@@ -96,38 +71,32 @@ def _group(rows: list[Row], keys: tuple[str, ...]) -> list[Row]:
 
 
 def pnl_rows(conn: sqlite3.Connection, date_from: str, date_to: str) -> list[Row]:
-    return _rows(conn, "pnl", _params(date_from, date_to))
+    return reports_repo.run(conn, "pnl", date_from, date_to)
 
 
-def stock(conn: sqlite3.Connection, date_to: str) -> Row:
+def stock(conn: sqlite3.Connection, date_to: str, today: date) -> Row:
     """Stock and its FIFO value at the end of the period, but never later than today."""
-    today_iso = clock.today().isoformat()
+    today_iso = today.isoformat()
     as_of = min(date_to, today_iso)
     as_of_date = date.fromisoformat(as_of)
     products = []
-    for p in conn.execute("SELECT id, name FROM products ORDER BY name").fetchall():
+    for p in facts.list_products(conn):
         result = ledger.compute(conn, p["id"], until=as_of)
-        purchase_dates = {
-            r["id"]: r["purchase_date"]
-            for r in conn.execute("SELECT id, purchase_date FROM purchases WHERE product_id = ?", (p["id"],))
-        }
+        purchase_dates = facts.purchase_dates(conn, p["id"])
         # money is frozen since the purchase, even if the unit came back via a return
-        lots = sorted(
-            (
-                {
-                    "purchase_id": lot.purchase_id,
-                    "purchase_date": purchase_dates[lot.purchase_id],
-                    "arrived": lot.date,
-                    "via_return": lot.via_return_id is not None,
-                    "quantity": lot.quantity,
-                    "unit_cost": lot.unit_cost_kop / 100,
-                    "value": lot.value_kop / 100,
-                    "age_days": (as_of_date - date.fromisoformat(purchase_dates[lot.purchase_id])).days,
-                }
-                for lot in result.remaining_lots
-            ),
-            key=lambda lot: lot["purchase_date"],
-        )
+        lots: list[Row] = [
+            {
+                "purchase_id": lot.purchase_id,
+                "purchase_date": purchase_dates[lot.purchase_id],
+                "arrived": lot.date,
+                "via_return": lot.via_return_id is not None,
+                "quantity": lot.quantity,
+                "unit_cost": lot.unit_cost_kop / 100,
+                "value": lot.value_kop / 100,
+                "age_days": (as_of_date - date.fromisoformat(purchase_dates[lot.purchase_id])).days,
+            }
+            for lot in sorted(result.remaining_lots, key=lambda lot: purchase_dates[lot.purchase_id])
+        ]
         qty = result.stock_quantity
         products.append(
             {
@@ -169,9 +138,9 @@ def previous_period(date_from: str, date_to: str) -> tuple[str, str] | None:
     return (prev_end - timedelta(days=length - 1)).isoformat(), prev_end.isoformat()
 
 
-def _totals(conn: sqlite3.Connection, date_from: str, date_to: str, rows: list[Row] | None = None) -> Row:
+def _totals(conn: sqlite3.Connection, date_from: str, date_to: str, today: date, rows: list[Row] | None = None) -> Row:
     rows = pnl_rows(conn, date_from, date_to) if rows is None else rows
-    stock_data = stock(conn, date_to)
+    stock_data = stock(conn, date_to, today)
     totals = to_rub(_sum(rows))
     totals["stock_value"] = stock_data["value"]
     totals["stock_qty"] = stock_data["quantity"]
@@ -184,18 +153,23 @@ def dashboard(
     conn: sqlite3.Connection,
     date_from: str,
     date_to: str,
+    today: date,
     compare_from: str | None = None,
     compare_to: str | None = None,
     compare: bool = True,
 ) -> Row:
     rows = pnl_rows(conn, date_from, date_to)
-    stock_data = stock(conn, date_to)
-    totals = _totals(conn, date_from, date_to, rows)
+    stock_data = stock(conn, date_to, today)
+    totals = _totals(conn, date_from, date_to, today, rows)
 
     compare_range = (compare_from, compare_to) if compare_from and compare_to else previous_period(date_from, date_to)
     previous = None
     if compare_range and compare:
-        previous = {"date_from": compare_range[0], "date_to": compare_range[1], "totals": _totals(conn, *compare_range)}
+        previous = {
+            "date_from": compare_range[0],
+            "date_to": compare_range[1],
+            "totals": _totals(conn, *compare_range, today),
+        }
 
     return {
         "period": {"date_from": date_from, "date_to": date_to},
@@ -218,7 +192,7 @@ def _rate(part: int, whole: int) -> float | None:
 
 
 def returns_report(conn: sqlite3.Connection, date_from: str, date_to: str) -> Row:
-    items = _rows(conn, "returns_list", _params(date_from, date_to))
+    items = reports_repo.run(conn, "returns_list", date_from, date_to)
     for it in items:
         write_off = it["cost_kop"] if it["disposition"] == "write_off" else 0
         it["write_off_kop"] = write_off
@@ -276,7 +250,7 @@ def sales_list(
     marketplace: str | None = None,
 ) -> list[Row]:
     result = []
-    for s in _rows(conn, "sales_list", _params(date_from, date_to, product_id, marketplace)):
+    for s in reports_repo.run(conn, "sales_list", date_from, date_to, product_id, marketplace):
         returned_revenue = s["returned_qty"] * s["unit_price_kop"]
         s["profit_kop"] = (
             s["revenue_kop"] - returned_revenue - s["cogs_kop"] + s["restocked_cost_kop"] - s["expenses_kop"]
@@ -286,37 +260,19 @@ def sales_list(
 
 
 def purchases_list(conn: sqlite3.Connection, date_from: str, date_to: str, product_id: int | None = None) -> list[Row]:
-    return [to_rub(r) for r in _rows(conn, "purchases_list", _params(date_from, date_to, product_id))]
+    return [to_rub(r) for r in reports_repo.run(conn, "purchases_list", date_from, date_to, product_id)]
 
 
 def sale_detail(conn: sqlite3.Connection, sale_id: int) -> Row | None:
     sale = next((r for r in sales_list(conn, ALL_TIME[0], ALL_TIME[1]) if r["id"] == sale_id), None)
     if sale is None:
         return None
-    allocations = [
-        to_rub(dict(r))
-        for r in conn.execute(
-            "SELECT pu.purchase_date, fa.via_return_id IS NOT NULL AS via_return, fa.quantity,"
-            " fa.unit_cost_kop, fa.quantity * fa.unit_cost_kop AS amount_kop"
-            " FROM fifo_allocations fa JOIN purchases pu ON pu.id = fa.purchase_id WHERE fa.sale_id = ? ORDER BY fa.id",
-            (sale_id,),
-        )
-    ]
+    allocations = [to_rub(r) for r in reports_repo.sale_allocations(conn, sale_id)]
     expenses = [
-        {**to_rub(dict(r)), "label": EXPENSE_LABELS.get(r["expense_type"], r["expense_type"])}
-        for r in conn.execute(
-            "SELECT expense_type, expense_date, amount_kop FROM expenses WHERE sale_id = ? ORDER BY id", (sale_id,)
-        )
+        {**to_rub(r), "label": EXPENSE_LABELS.get(r["expense_type"], r["expense_type"])}
+        for r in reports_repo.sale_expenses(conn, sale_id)
     ]
-    returns = [
-        to_rub(dict(r))
-        for r in conn.execute(
-            "SELECT r.id, r.external_id, r.return_date, r.quantity, r.disposition, r.reason,"
-            " COALESCE((SELECT SUM(rc.quantity * rc.unit_cost_kop) FROM return_costs rc WHERE rc.return_id = r.id), 0)"
-            " AS cost_kop FROM returns r WHERE r.sale_id = ? ORDER BY r.return_date",
-            (sale_id,),
-        )
-    ]
+    returns = [to_rub(r) for r in reports_repo.sale_returns(conn, sale_id)]
     return {"sale": sale, "allocations": allocations, "expenses": expenses, "returns": returns}
 
 
@@ -341,12 +297,11 @@ def breakdown(
 ) -> Row:
     """Operations a metric is made of. Lines sum up exactly to `total`."""
     if metric not in METRICS:
-        raise KeyError(metric)
-    params = _params(date_from, date_to, product_id, marketplace)
+        raise NotFoundError(f"Неизвестный показатель: {metric}")
 
     def lines(query: str, section: str, sign: int = 1) -> list[Row]:
         out = []
-        for r in _rows(conn, query, params):
+        for r in reports_repo.run(conn, query, date_from, date_to, product_id, marketplace):
             if query == "expense_ops":
                 if expense_type and r["kind"] != expense_type:
                     continue

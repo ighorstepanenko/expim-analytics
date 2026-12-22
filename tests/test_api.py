@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import clock
+from app.api.deps import get_today
 from app.main import create_app
 
 PERIOD = {"date_from": "2026-12-01", "date_to": "2026-12-31"}
@@ -15,9 +15,10 @@ TODAY = date(2026, 12, 22)
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(clock, "today", lambda: TODAY)
-    return TestClient(create_app(tmp_path / "test.db"))
+def client(tmp_path):
+    app = create_app(tmp_path / "test.db")
+    app.dependency_overrides[get_today] = lambda: TODAY
+    return TestClient(app)
 
 
 def totals(client) -> dict:

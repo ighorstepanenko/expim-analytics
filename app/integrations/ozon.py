@@ -3,8 +3,8 @@
 import json
 from pathlib import Path
 
+from app.domain.money import to_kop
 from app.integrations.common import FetchResult, NormalizedReturn, NormalizedSale
-from app.money import to_kop
 
 MARKETPLACE = "ozon"
 _WRITE_OFF_STATUSES = {"Utilized", "Defect", "UtilizingByDefect"}

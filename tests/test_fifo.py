@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.fifo import (
+from app.domain.fifo import (
     InsufficientStockError,
     Purchase,
     Return,

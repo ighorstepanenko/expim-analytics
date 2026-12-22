@@ -7,7 +7,7 @@
 - Частые инкрементальные запуски (раз в 15–60 минут) за последние дни плюс ежедневная перезагрузка окна 30–90 дней.
 - Учитываем rate limit, пагинацию, ретраи с экспоненциальной задержкой, таймауты.
 - Токены каждого кабинета хранятся в секрет-хранилище, а не в коде.
-- В прототипе уже есть: адаптеры `app/integrations/ozon.py` и `wb.py`, общий формат `NormalizedSale`/`NormalizedReturn`, журнал `import_batches` и `raw_events`.
+- В прототипе уже есть: адаптеры `app/integrations/ozon.py` и `wb.py`, общий формат `NormalizedSale`/`NormalizedReturn`, конвейер загрузки `app/services/sync.py`, журнал `import_batches` и `raw_events`.
 
 **Повторное получение одних и тех же операций.**
 - Ключ идемпотентности — `UNIQUE(marketplace_id, external_id)`: `posting_number + offer_id` у Ozon, `srid`/`rrd_id` у WB.

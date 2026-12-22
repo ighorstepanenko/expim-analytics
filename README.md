@@ -67,13 +67,14 @@ uv run pytest -v
 | [`docs/architecture.md`](docs/architecture.md) | **Задание 1**: схема архитектуры, ER-диаграмма, интеграции, расширяемость, обоснование |
 | [`db/schema.sql`](db/schema.sql) | Структура БД (DDL) |
 | [`db/reports.sql`](db/reports.sql) | **SQL отчётности**: `pnl` — прибыль по товару × площадке за период, плюс запросы детализации |
-| [`app/fifo.py`](app/fifo.py) | Ядро бизнес-логики: чистая функция FIFO с возвратами |
-| [`app/ledger.py`](app/ledger.py) | Пересчёт FIFO по товару в той же транзакции, что и изменение |
-| [`app/reports.py`](app/reports.py) | Сборка отчётов и детализаций |
-| [`app/integrations/`](app/integrations) | Адаптеры Ozon/WB → единый формат, идемпотентная загрузка |
-| [`app/main.py`](app/main.py) | REST API (FastAPI) |
+| [`app/domain/`](app/domain) | Чистая бизнес-логика без БД и HTTP: FIFO с возвратами (`fifo.py`), деньги в копейках, бизнес-ошибки |
+| [`app/db/`](app/db) | Доступ к данным: соединение, создание схемы, репозитории — весь SQL приложения |
+| [`app/services/`](app/services) | Сценарии: пересчёт FIFO (`ledger.py`), ручные операции, отчёты, синхронизация, загрузка тестовых данных |
+| [`app/integrations/`](app/integrations) | Адаптеры Ozon/WB: ответ API → единый формат |
+| [`app/api/`](app/api) | REST API (FastAPI): эндпоинты, схемы запросов, зависимости, обработка ошибок |
+| [`app/main.py`](app/main.py) | Сборка приложения |
 | [`static/index.html`](static/index.html) | Интерфейс (vanilla JS + Chart.js) |
-| [`tests/`](tests) | **Автотесты** бизнес-логики: FIFO, продажа задним числом, возвраты, P&L, идемпотентность синхронизации |
+| [`tests/`](tests) | **Автотесты** бизнес-логики: FIFO, продажа задним числом, возвраты, P&L, идемпотентность синхронизации; проверка правил слоёв (`test_architecture.py`) |
 | [`docs/answers.md`](docs/answers.md) | **Задание 3**: ответы |
 
 ## Принятые допущения

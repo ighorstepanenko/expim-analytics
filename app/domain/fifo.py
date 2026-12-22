@@ -16,11 +16,13 @@ Rules:
 from collections import deque
 from dataclasses import dataclass
 
+from app.domain.errors import InvalidOperationError
+
 RESTOCK = "restock"
 WRITE_OFF = "write_off"
 
 
-class LedgerError(ValueError):
+class LedgerError(InvalidOperationError):
     """Facts are inconsistent; the change that caused it must be rejected."""
 
 
