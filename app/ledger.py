@@ -44,7 +44,10 @@ def recompute_product(conn: sqlite3.Connection, product_id: int) -> None:
     conn.executemany(
         "INSERT INTO fifo_allocations (product_id, sale_id, purchase_id, via_return_id, quantity, unit_cost_kop)"
         " VALUES (?, ?, ?, ?, ?, ?)",
-        [(product_id, a.sale_id, a.purchase_id, a.via_return_id, a.quantity, a.unit_cost_kop) for a in result.allocations],
+        [
+            (product_id, a.sale_id, a.purchase_id, a.via_return_id, a.quantity, a.unit_cost_kop)
+            for a in result.allocations
+        ],
     )
     conn.executemany(
         "INSERT INTO return_costs (product_id, return_id, purchase_id, quantity, unit_cost_kop) VALUES (?, ?, ?, ?, ?)",

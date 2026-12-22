@@ -3,9 +3,10 @@
 import hashlib
 import json
 from dataclasses import dataclass, field
+from typing import Any
 
 
-def _hash(data: dict) -> str:
+def _hash(data: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -15,7 +16,13 @@ def sale_hash(product_id: int, date: str, quantity: int, unit_price_kop: int) ->
 
 def return_hash(sale_id: int, date: str, quantity: int, disposition: str, logistics_kop: int) -> str:
     return _hash(
-        {"sale_id": sale_id, "date": date, "quantity": quantity, "disposition": disposition, "logistics_kop": logistics_kop}
+        {
+            "sale_id": sale_id,
+            "date": date,
+            "quantity": quantity,
+            "disposition": disposition,
+            "logistics_kop": logistics_kop,
+        }
     )
 
 
@@ -26,7 +33,7 @@ class NormalizedSale:
     date: str
     quantity: int
     unit_price_kop: int
-    raw: dict = field(repr=False)
+    raw: dict[str, Any] = field(repr=False)
 
 
 @dataclass
@@ -35,10 +42,10 @@ class NormalizedReturn:
     sale_external_id: str
     date: str
     quantity: int
-    disposition: str          # restock | write_off
+    disposition: str  # restock | write_off
     reason: str | None
     logistics_kop: int
-    raw: dict = field(repr=False)
+    raw: dict[str, Any] = field(repr=False)
 
 
 @dataclass

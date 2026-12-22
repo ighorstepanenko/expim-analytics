@@ -7,8 +7,12 @@
 Нужны Python 3.12+ и [uv](https://docs.astral.sh/uv/).
 
 ```bash
-make run     # uv sync + uvicorn → http://localhost:8000
-make test    # pytest
+make run        # uv sync + uvicorn → http://localhost:8000
+make test       # pytest
+make lint       # ruff: линтер + проверка форматирования
+make typecheck  # mypy (strict)
+make check      # всё сразу: lint + typecheck + test — то, что запускал бы CI
+make format     # автоисправление и форматирование ruff
 ```
 
 Без make:

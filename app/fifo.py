@@ -102,6 +102,14 @@ class FifoResult:
         return sum(lot.value_kop for lot in self.remaining_lots)
 
 
+@dataclass
+class _Reversible:
+    """A sale allocation and how many of its units can still be returned."""
+
+    allocation: Allocation
+    left: int
+
+
 _KIND_ORDER = {"purchase": 0, "return": 1, "sale": 2}
 
 
@@ -116,7 +124,7 @@ def run_fifo(
     until: str | None = None,
 ) -> FifoResult:
     """Run FIFO over all events (optionally only those dated <= `until`)."""
-    events: list[tuple[str, int, int, object]] = []
+    events: list[tuple[str, int, int, Purchase | Sale | Return]] = []
     events += [(p.date, _KIND_ORDER["purchase"], p.id, p) for p in purchases]
     events += [(r.date, _KIND_ORDER["return"], r.id, r) for r in returns]
     events += [(s.date, _KIND_ORDER["sale"], s.id, s) for s in sales]
@@ -127,8 +135,7 @@ def run_fifo(
     lots: deque[Lot] = deque()
     allocations: list[Allocation] = []
     return_costs: list[ReturnCost] = []
-    # sale_id -> [allocation, quantity still reversible]
-    sale_allocations: dict[int, list[list]] = {}
+    sale_allocations: dict[int, list[_Reversible]] = {}
 
     for _, _, _, event in events:
         if isinstance(event, Purchase):
@@ -141,7 +148,7 @@ def run_fifo(
     return FifoResult(allocations, return_costs, [lot for lot in lots if lot.quantity > 0])
 
 
-def _consume(lots: deque[Lot], sale: Sale, allocations: list[Allocation]) -> list[list]:
+def _consume(lots: deque[Lot], sale: Sale, allocations: list[Allocation]) -> list[_Reversible]:
     available = sum(lot.quantity for lot in lots)
     if available < sale.quantity:
         raise InsufficientStockError(
@@ -149,13 +156,13 @@ def _consume(lots: deque[Lot], sale: Sale, allocations: list[Allocation]) -> lis
             f" в остатке {available} шт. (с учётом всех продаж до этой даты)"
         )
     need = sale.quantity
-    taken: list[list] = []
+    taken: list[_Reversible] = []
     while need > 0:
         lot = lots[0]
         qty = min(need, lot.quantity)
         alloc = Allocation(sale.id, lot.purchase_id, lot.via_return_id, qty, lot.unit_cost_kop)
         allocations.append(alloc)
-        taken.append([alloc, qty])
+        taken.append(_Reversible(alloc, qty))
         lot.quantity -= qty
         need -= qty
         if lot.quantity == 0:
@@ -166,7 +173,7 @@ def _consume(lots: deque[Lot], sale: Sale, allocations: list[Allocation]) -> lis
 def _reverse(
     lots: deque[Lot],
     ret: Return,
-    sale_allocations: dict[int, list[list]],
+    sale_allocations: dict[int, list[_Reversible]],
     return_costs: list[ReturnCost],
 ) -> None:
     if ret.disposition not in (RESTOCK, WRITE_OFF):
@@ -174,7 +181,7 @@ def _reverse(
     taken = sale_allocations.get(ret.sale_id)
     if taken is None:
         raise LedgerError(f"Возврат {ret.id} от {_ru(ret.date)} раньше продажи или продажа не найдена")
-    reversible = sum(item[1] for item in taken)
+    reversible = sum(item.left for item in taken)
     if ret.quantity > reversible:
         raise ReturnExceedsSaleError(
             f"Возврат {ret.quantity} шт. больше, чем осталось невозвращённым по продаже ({reversible} шт.)"
@@ -183,11 +190,11 @@ def _reverse(
     for item in reversed(taken):
         if need == 0:
             break
-        alloc, left = item
-        qty = min(need, left)
+        alloc = item.allocation
+        qty = min(need, item.left)
         if qty == 0:
             continue
-        item[1] -= qty
+        item.left -= qty
         need -= qty
         return_costs.append(ReturnCost(ret.id, alloc.purchase_id, qty, alloc.unit_cost_kop, ret.disposition))
         if ret.disposition == RESTOCK:

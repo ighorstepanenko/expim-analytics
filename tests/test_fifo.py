@@ -38,7 +38,7 @@ def test_backdated_sale_takes_older_lot_and_reallocates_later_sales():
     sales = [Sale(10, "2026-12-05", 2), Sale(11, "2026-12-06", 1)]
     backdated = Sale(12, "2026-12-02", 1)  # added later, but happened before the others
 
-    result = run_fifo(LOTS_A, sales + [backdated], [])
+    result = run_fifo(LOTS_A, [*sales, backdated], [])
 
     assert cost_by_sale(result) == {12: 800_00, 10: 2000_00, 11: 1000_00}
     assert result.stock_quantity == 0

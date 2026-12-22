@@ -3,8 +3,9 @@
 import sqlite3
 
 from app import ledger
-from app.db import to_kop
+from app.db import insert
 from app.models import PurchaseIn, SaleIn
+from app.money import to_kop
 
 
 class NotFoundError(LookupError):
@@ -19,10 +20,11 @@ def _product_exists(conn: sqlite3.Connection, product_id: int) -> None:
 def add_purchase(conn: sqlite3.Connection, data: PurchaseIn) -> int:
     _product_exists(conn, data.product_id)
     with conn:
-        purchase_id = conn.execute(
+        purchase_id = insert(
+            conn,
             "INSERT INTO purchases (product_id, purchase_date, quantity, unit_cost_kop) VALUES (?, ?, ?, ?)",
             (data.product_id, data.purchase_date.isoformat(), data.quantity, to_kop(data.unit_cost)),
-        ).lastrowid
+        )
         ledger.recompute_product(conn, data.product_id)
     return purchase_id
 
@@ -34,11 +36,12 @@ def add_sale(conn: sqlite3.Connection, data: SaleIn) -> int:
         raise NotFoundError(f"Площадка {data.marketplace} не найдена")
     sale_date = data.sale_date.isoformat()
     with conn:  # rolled back if FIFO fails (not enough stock now or for a later sale)
-        sale_id = conn.execute(
+        sale_id = insert(
+            conn,
             "INSERT INTO sales (marketplace_id, product_id, sale_date, quantity, unit_price_kop)"
             " VALUES (?, ?, ?, ?, ?)",
             (mp["id"], data.product_id, sale_date, data.quantity, to_kop(data.unit_price)),
-        ).lastrowid
+        )
         for expense_type in ("commission", "logistics", "ads"):
             amount = getattr(data, expense_type)
             if amount:

@@ -1,17 +1,24 @@
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from app import ledger
 from app.integrations.common import sale_hash
+from app.money import to_kop
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = ROOT / "db" / "schema.sql"
 SEED_PATH = ROOT / "data" / "seed.json"
 
 
-def to_kop(rub: float | int | str) -> int:
-    return int(round(float(rub) * 100))
+def insert(conn: sqlite3.Connection, sql: str, params: Sequence[Any]) -> int:
+    """Execute an INSERT and return the new row id."""
+    row_id = conn.execute(sql, params).lastrowid
+    if row_id is None:
+        raise RuntimeError(f"INSERT returned no row id: {sql}")
+    return row_id
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -36,20 +43,21 @@ def init_db(path: str | Path, reset: bool = False) -> None:
         conn.close()
 
 
-def seed(conn: sqlite3.Connection, data: dict) -> None:
-    mp_ids = {}
+def seed(conn: sqlite3.Connection, data: dict[str, Any]) -> None:
+    mp_ids: dict[str, int] = {}
     for mp in data["marketplaces"]:
-        cur = conn.execute("INSERT INTO marketplaces (code, name) VALUES (?, ?)", (mp["code"], mp["name"]))
-        mp_ids[mp["code"]] = cur.lastrowid
+        mp_ids[mp["code"]] = insert(
+            conn, "INSERT INTO marketplaces (code, name) VALUES (?, ?)", (mp["code"], mp["name"])
+        )
 
-    product_ids = {}
+    product_ids: dict[str, int] = {}
     for p in data["products"]:
-        cur = conn.execute("INSERT INTO products (sku, name) VALUES (?, ?)", (p["sku"], p["name"]))
-        product_ids[p["sku"]] = cur.lastrowid
+        product_id = insert(conn, "INSERT INTO products (sku, name) VALUES (?, ?)", (p["sku"], p["name"]))
+        product_ids[p["sku"]] = product_id
         for mp_code, external_sku in p.get("listings", {}).items():
             conn.execute(
                 "INSERT INTO product_listings (product_id, marketplace_id, external_sku) VALUES (?, ?, ?)",
-                (cur.lastrowid, mp_ids[mp_code], external_sku),
+                (product_id, mp_ids[mp_code], external_sku),
             )
 
     for pu in data["purchases"]:
@@ -62,11 +70,17 @@ def seed(conn: sqlite3.Connection, data: dict) -> None:
     for s in data["sales"]:
         product_id = product_ids[s["sku"]]
         price_kop = to_kop(s["unit_price"])
-        cur = conn.execute(
+        sale_id = insert(
+            conn,
             "INSERT INTO sales (marketplace_id, product_id, external_id, sale_date, quantity,"
             " unit_price_kop, source, payload_hash) VALUES (?, ?, ?, ?, ?, ?, 'api', ?)",
             (
-                mp_ids[s["marketplace"]], product_id, s["external_id"], s["date"], s["quantity"], price_kop,
+                mp_ids[s["marketplace"]],
+                product_id,
+                s["external_id"],
+                s["date"],
+                s["quantity"],
+                price_kop,
                 sale_hash(product_id, s["date"], s["quantity"], price_kop),
             ),
         )
@@ -74,7 +88,7 @@ def seed(conn: sqlite3.Connection, data: dict) -> None:
             conn.execute(
                 "INSERT INTO expenses (marketplace_id, product_id, sale_id, expense_date, expense_type,"
                 " amount_kop, source) VALUES (?, ?, ?, ?, ?, ?, 'seed')",
-                (mp_ids[s["marketplace"]], product_id, cur.lastrowid, s["date"], expense_type, to_kop(amount)),
+                (mp_ids[s["marketplace"]], product_id, sale_id, s["date"], expense_type, to_kop(amount)),
             )
 
     ledger.recompute_all(conn)

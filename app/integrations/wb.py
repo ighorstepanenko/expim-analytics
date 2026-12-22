@@ -4,12 +4,9 @@ import json
 from pathlib import Path
 
 from app.integrations.common import FetchResult, NormalizedReturn, NormalizedSale
+from app.money import to_kop
 
 MARKETPLACE = "wb"
-
-
-def _to_kop(value) -> int:
-    return int(round(float(value) * 100))
 
 
 def fetch(mock_dir: Path) -> FetchResult:
@@ -24,7 +21,7 @@ def fetch(mock_dir: Path) -> FetchResult:
                     external_sku=str(row["nm_id"]),
                     date=row["sale_dt"][:10],
                     quantity=int(row["quantity"]),
-                    unit_price_kop=_to_kop(row["retail_price_withdisc_rub"]),
+                    unit_price_kop=to_kop(row["retail_price_withdisc_rub"]),
                     raw=row,
                 )
             )
@@ -37,7 +34,7 @@ def fetch(mock_dir: Path) -> FetchResult:
                     quantity=int(row["quantity"]),
                     disposition="write_off" if row.get("return_kind") == "defect" else "restock",
                     reason=row.get("return_reason"),
-                    logistics_kop=_to_kop(row.get("delivery_rub", 0)),
+                    logistics_kop=to_kop(row.get("delivery_rub", 0)),
                     raw=row,
                 )
             )

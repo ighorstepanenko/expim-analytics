@@ -4,13 +4,10 @@ import json
 from pathlib import Path
 
 from app.integrations.common import FetchResult, NormalizedReturn, NormalizedSale
+from app.money import to_kop
 
 MARKETPLACE = "ozon"
 _WRITE_OFF_STATUSES = {"Utilized", "Defect", "UtilizingByDefect"}
-
-
-def _to_kop(value) -> int:
-    return int(round(float(value) * 100))
 
 
 def fetch(mock_dir: Path) -> FetchResult:
@@ -27,7 +24,7 @@ def fetch(mock_dir: Path) -> FetchResult:
                     external_sku=item["offer_id"],
                     date=posting["in_process_at"][:10],
                     quantity=int(item["quantity"]),
-                    unit_price_kop=_to_kop(item["price"]),
+                    unit_price_kop=to_kop(item["price"]),
                     raw={"posting": posting["posting_number"], **item},
                 )
             )
@@ -40,7 +37,7 @@ def fetch(mock_dir: Path) -> FetchResult:
             quantity=int(r["product"]["quantity"]),
             disposition="write_off" if r["visual"]["status"]["sys_name"] in _WRITE_OFF_STATUSES else "restock",
             reason=r.get("return_reason_name"),
-            logistics_kop=_to_kop(r.get("logistic_return_amount", 0)),
+            logistics_kop=to_kop(r.get("logistic_return_amount", 0)),
             raw=r,
         )
         for r in returns["returns"]
