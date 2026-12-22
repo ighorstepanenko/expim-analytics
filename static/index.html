@@ -45,7 +45,8 @@
   th:first-child, td:first-child, td.l, th.l { text-align: left; }
   tr.click { cursor: pointer; }
   tr.click:hover td { background: #f6f9fb; }
-  td.link { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+  td.link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  td.link:hover { background: #eef5f3; }
   tfoot td { font-weight: 650; border-top: 2px solid var(--line); }
   .pos { color: var(--pos); } .neg { color: var(--neg); } .muted { color: var(--muted); }
   .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef1f4; }
@@ -173,6 +174,7 @@ const MONEY = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const rub = (v) => v == null ? "—" : MONEY.format(v) + " ₽";
 const pct = (v) => v == null ? "—" : MONEY.format(v) + "%";
 const signCls = (v) => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const costCls = (v) => v > 0 ? "neg" : "";  // costs: any positive amount is money spent
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtDate = (d) => d ? d.split("-").reverse().join(".") : "—";
 const mpBadge = (code, name) => `<span class="badge ${code}">${esc(name || code)}</span>`;
@@ -185,7 +187,7 @@ async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg).join("; ") : body.detail;
+    const detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg.replace(/^Value error, /, "")).join("; ") : body.detail;
     throw new Error(detail || `Ошибка ${res.status}`);
   }
   return body;
@@ -294,8 +296,8 @@ const pnlCols = (labelKey, labelTitle, filterOf) => [
   { key: "sold_qty", title: "Продано, шт." },
   { key: "net_revenue", title: "Выручка", render: r => rub(r.net_revenue), drill: r => showBreakdown("revenue", filterOf(r), r[labelKey]) },
   { key: "cogs", title: "Себестоимость", render: r => rub(r.cogs), drill: r => showBreakdown("cogs", filterOf(r), r[labelKey]) },
-  { key: "expenses", title: "Расходы", render: r => rub(r.expenses), drill: r => showBreakdown("expenses", filterOf(r), r[labelKey]) },
-  { key: "write_offs", title: "Брак", render: r => rub(r.write_offs), drill: r => showBreakdown("write_offs", filterOf(r), r[labelKey]) },
+  { key: "expenses", title: "Расходы", render: r => rub(r.expenses), cls: r => costCls(r.expenses), drill: r => showBreakdown("expenses", filterOf(r), r[labelKey]) },
+  { key: "write_offs", title: "Брак", render: r => rub(r.write_offs), cls: r => costCls(r.write_offs), drill: r => showBreakdown("write_offs", filterOf(r), r[labelKey]) },
   { key: "profit", title: "Прибыль", render: r => rub(r.profit), cls: r => signCls(r.profit), drill: r => showBreakdown("profit", filterOf(r), r[labelKey]) },
   { key: "margin", title: "Маржа", render: r => pct(r.margin), cls: r => signCls(r.margin) },
 ];
@@ -364,8 +366,8 @@ async function loadOverview() {
   });
   const expCols = [
     { key: "marketplace_name", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
-    ...EXPENSE_TYPES.map(([key, label]) => ({ key, title: label, render: r => rub(r[key]), drill: r => showBreakdown("expenses", { marketplace: r.marketplace, expense_type: key }, `${label}, ${r.marketplace_name}`) })),
-    { key: "expenses", title: "Всего", render: r => rub(r.expenses), drill: r => showBreakdown("expenses", { marketplace: r.marketplace }, r.marketplace_name) },
+    ...EXPENSE_TYPES.map(([key, label]) => ({ key, title: label, render: r => rub(r[key]), cls: r => costCls(r[key]), drill: r => showBreakdown("expenses", { marketplace: r.marketplace, expense_type: key }, `${label}, ${r.marketplace_name}`) })),
+    { key: "expenses", title: "Всего", render: r => rub(r.expenses), cls: r => costCls(r.expenses), drill: r => showBreakdown("expenses", { marketplace: r.marketplace }, r.marketplace_name) },
     { key: "share", title: "% выручки", render: r => r.net_revenue ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10) : "—" },
   ];
   mount("#tblExpenses", table(expCols, [...mps].sort((a, b) => b.expenses - a.expenses),
@@ -405,7 +407,7 @@ async function loadReturns() {
     { key: "disposition", title: "Судьба товара", l: true, render: r => `<span class="badge ${r.disposition}">${DISPOSITION[r.disposition]}</span>` },
     { key: "reason", title: "Причина", l: true },
     { key: "revenue_reversed", title: "Выручка назад", render: r => rub(r.revenue_reversed) },
-    { key: "return_logistics", title: "Обр. логистика", render: r => rub(r.return_logistics) },
+    { key: "return_logistics", title: "Обр. логистика", render: r => rub(r.return_logistics), cls: r => costCls(r.return_logistics) },
     { key: "loss", title: "Потери", render: r => rub(r.loss), cls: () => "neg" },
   ], d.items, { onRow: r => showSale(r.sale_id) }));
 }
@@ -474,7 +476,7 @@ async function loadSales() {
     { key: "unit_price", title: "Цена", render: r => rub(r.unit_price) },
     { key: "revenue", title: "Выручка", render: r => rub(r.revenue) },
     { key: "cogs", title: "Себест. FIFO", render: r => rub(r.cogs) },
-    { key: "expenses", title: "Расходы", render: r => rub(r.expenses) },
+    { key: "expenses", title: "Расходы", render: r => rub(r.expenses), cls: r => costCls(r.expenses) },
     { key: "returned_qty", title: "Возвр.", render: r => r.returned_qty || "" },
     { key: "profit", title: "Прибыль", render: r => rub(r.profit), cls: r => signCls(r.profit) },
   ], rows, { onRow: r => showSale(r.id) }));

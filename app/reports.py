@@ -9,7 +9,7 @@ import sqlite3
 from datetime import date
 from functools import cache
 
-from app import db, ledger
+from app import clock, db, ledger
 
 REPORTS_SQL = db.ROOT / "db" / "reports.sql"
 ALL_TIME = ("0001-01-01", "9999-12-31")
@@ -79,13 +79,9 @@ def pnl_rows(conn: sqlite3.Connection, date_from: str, date_to: str) -> list[dic
     return _rows(conn, "pnl", _params(date_from, date_to))
 
 
-def today() -> date:
-    return date.today()
-
-
 def stock(conn: sqlite3.Connection, date_to: str) -> dict:
     """Stock and its FIFO value at the end of the period, but never later than today."""
-    today_iso = today().isoformat()
+    today_iso = clock.today().isoformat()
     as_of = min(date_to, today_iso)
     as_of_date = date.fromisoformat(as_of)
     products = []

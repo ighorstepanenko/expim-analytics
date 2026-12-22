@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import reports
+from app import clock
 from app.main import create_app
 
 PERIOD = {"date_from": "2026-12-01", "date_to": "2026-12-31"}
@@ -16,7 +16,7 @@ TODAY = date(2026, 12, 22)
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(reports, "today", lambda: TODAY)
+    monkeypatch.setattr(clock, "today", lambda: TODAY)
     return TestClient(create_app(tmp_path / "test.db"))
 
 
@@ -46,6 +46,12 @@ def test_stock_is_shown_as_of_today_when_period_ends_in_future(client):
     past = client.get("/api/stock", params={"date_to": "2026-12-05"}).json()  # before sales of 06.12 and 07.12
     assert (past["as_of"], past["is_today"]) == ("2026-12-05", False)
     assert (past["quantity"], past["value"]) == (7, 1000 * 2 + 600 * 5)
+
+
+def test_operations_in_the_future_are_rejected(client):
+    r = client.post("/api/purchases", json={"product_id": 1, "purchase_date": "2026-12-31", "quantity": 6, "unit_cost": 500})
+    assert r.status_code == 422
+    assert "будущем" in r.text
 
 
 def test_breakdown_lines_sum_up_to_metric(client):
