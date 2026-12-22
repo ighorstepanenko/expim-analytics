@@ -8,16 +8,18 @@ FIFO recompute of the affected product.
 
 import sqlite3
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from datetime import date, timedelta
 from typing import Any
 
 from app.db.repositories import facts, imports
 from app.domain.fifo import LedgerError
-from app.integrations import ozon, wb
+from app.integrations import registry
+from app.integrations.clients import ClientFactory
 from app.integrations.common import FetchResult, NormalizedReturn, NormalizedSale, return_hash, sale_hash
 from app.services import ledger
 
-ADAPTERS = {ozon.MARKETPLACE: ozon.fetch, wb.MARKETPLACE: wb.fetch}
+# Marketplaces revise data retroactively, so every run re-reads a rolling window, not just "new" operations.
+SYNC_WINDOW_DAYS = 30
 
 
 @dataclass
@@ -31,14 +33,23 @@ class SyncStats:
     status: str = "running"
 
 
-def run_sync(conn: sqlite3.Connection, mock_dir: Path) -> list[dict[str, Any]]:
-    return [asdict(_sync_marketplace(conn, code, fetch(mock_dir))) for code, fetch in ADAPTERS.items()]
+def run_sync(
+    conn: sqlite3.Connection, clients: ClientFactory, today: date, window_days: int = SYNC_WINDOW_DAYS
+) -> list[dict[str, Any]]:
+    """Sync every registered marketplace adapter for the window [today - window_days, today]."""
+    date_from = today - timedelta(days=window_days)
+    results = []
+    for code, adapter_cls in registry.ADAPTERS.items():
+        mp_id = facts.marketplace_id(conn, code)
+        if mp_id is None:
+            results.append(SyncStats(code, status="failed", errors=[f"Площадка {code} не заведена в справочнике"]))
+            continue
+        data = adapter_cls(clients(code)).fetch(date_from, today)
+        results.append(_sync_marketplace(conn, mp_id, code, data))
+    return [asdict(stats) for stats in results]
 
 
-def _sync_marketplace(conn: sqlite3.Connection, code: str, data: FetchResult) -> SyncStats:
-    mp_id = facts.marketplace_id(conn, code)
-    if mp_id is None:
-        raise RuntimeError(f"Marketplace {code} is not configured")
+def _sync_marketplace(conn: sqlite3.Connection, mp_id: int, code: str, data: FetchResult) -> SyncStats:
     stats = SyncStats(code)
     try:
         with conn:

@@ -70,11 +70,11 @@ uv run pytest -v
 | [`app/domain/`](app/domain) | Чистая бизнес-логика без БД и HTTP: FIFO с возвратами (`fifo.py`), деньги в копейках, бизнес-ошибки |
 | [`app/db/`](app/db) | Доступ к данным: соединение, создание схемы, репозитории — весь SQL приложения |
 | [`app/services/`](app/services) | Сценарии: пересчёт FIFO (`ledger.py`), ручные операции, отчёты, синхронизация, загрузка тестовых данных |
-| [`app/integrations/`](app/integrations) | Адаптеры Ozon/WB: ответ API → единый формат |
+| [`app/integrations/`](app/integrations) | Контракт интеграции (`MarketplaceAdapter`, `MarketplaceClient`), реестр адаптеров, адаптеры Ozon/WB, mock-клиент |
 | [`app/api/`](app/api) | REST API (FastAPI): эндпоинты, схемы запросов, зависимости, обработка ошибок |
 | [`app/main.py`](app/main.py) | Сборка приложения |
 | [`static/index.html`](static/index.html) | Интерфейс (vanilla JS + Chart.js) |
-| [`tests/`](tests) | **Автотесты** бизнес-логики: FIFO, продажа задним числом, возвраты, P&L, идемпотентность синхронизации; проверка правил слоёв (`test_architecture.py`) |
+| [`tests/`](tests) | **Автотесты** бизнес-логики: FIFO, продажа задним числом, возвраты, P&L, идемпотентность синхронизации; проверка правил слоёв (`test_architecture.py`); подключение новой площадки без изменения ядра (`test_integrations.py`) |
 | [`docs/answers.md`](docs/answers.md) | **Задание 3**: ответы |
 
 ## Принятые допущения

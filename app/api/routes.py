@@ -8,6 +8,7 @@ from app.api.deps import Conn, Today
 from app.api.schemas import PurchaseIn, SaleIn
 from app.config import MOCK_API_DIR
 from app.domain.errors import NotFoundError
+from app.integrations.clients import mock_clients
 from app.services import meta, operations, reports, seed, sync
 
 JSON = dict[str, Any]
@@ -110,8 +111,8 @@ def add_sale(conn: Conn, today: Today, data: SaleIn) -> JSON:
 
 
 @router.post("/sync")
-def run_sync(conn: Conn) -> JSON:
-    return {"results": sync.run_sync(conn, MOCK_API_DIR)}
+def run_sync(conn: Conn, today: Today) -> JSON:
+    return {"results": sync.run_sync(conn, mock_clients(MOCK_API_DIR), today)}
 
 
 @router.post("/reset")
