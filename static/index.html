@@ -12,7 +12,16 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 10px 24px 12px; position: sticky; top: 0; z-index: 5; }
+  .header-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  button.sync-btn { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+  button.sync-btn:hover { background: #1d4fd8; }
+  button.sync-btn:disabled { opacity: .6; cursor: wait; }
+  .hint { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%;
+          border: 1px solid var(--muted); color: var(--muted); font-size: 12px; font-weight: 600; cursor: help; margin-left: -4px; }
+  .hint-text { display: none; position: absolute; top: 28px; right: 0; width: 300px; padding: 10px 12px; background: #1c2733; color: #fff;
+               border-radius: 8px; font-size: 13px; font-weight: 400; line-height: 1.4; box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 30; }
+  .hint:hover .hint-text, .hint:focus .hint-text { display: block; }
   header h1 { font-size: 18px; margin: 0 12px 0 0; color: var(--accent); }
   .period { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .spacer { flex: 1; }
@@ -35,7 +44,9 @@
   .kpi .delta.small { margin-top: 2px; font-weight: 500; }
   .kpi .delta.muted { font-weight: 400; }
   .compare-info { font-size: 12px; margin: -6px 0 14px; }
-  .sync-info { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.3; }
+  .header-actions { display: flex; gap: 12px; align-items: center; flex-wrap: nowrap; }
+  .header-actions button { white-space: nowrap; }
+  .sync-info { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.3; max-width: 230px; }
   .sync-info.stale { color: var(--warn); }
   .kpi.main { border-color: var(--accent); border-width: 2px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -87,7 +98,16 @@
 </head>
 <body>
 <header>
-  <h1>EXPIM · Аналитика</h1>
+  <div class="header-row">
+    <h1>EXPIM · Аналитика</h1>
+    <div class="spacer"></div>
+    <div class="header-actions">
+    <div id="syncInfo" class="sync-info"></div>
+    <button id="syncBtn" class="sync-btn" title="Загрузить продажи и возвраты из API Ozon и WB (в прототипе — имитация ответов)">⟳ Синхронизировать с маркетплейсами</button>
+    <button id="resetBtn" class="ghost">Сбросить данные</button>
+    <span class="hint" tabindex="0" aria-label="Что делает сброс">?<span class="hint-text">Возвращает данные к исходным из тестового задания: 3 поступления, 3 продажи и их расходы. Всё, что добавлено вручную или загружено синхронизацией (например, возвраты), удаляется.</span></span>
+    </div>
+  </div>
   <div class="period">
     <button class="chip" data-preset="this_month">Этот месяц</button>
     <button class="chip" data-preset="last_month">Прошлый месяц</button>
@@ -96,10 +116,6 @@
     <button class="chip" data-preset="all">Всё время</button>
     <input type="date" id="dateFrom"> — <input type="date" id="dateTo">
   </div>
-  <div class="spacer"></div>
-  <div id="syncInfo" class="sync-info"></div>
-  <button id="syncBtn" title="Загрузить продажи и возвраты из API Ozon и WB (имитация)">⟳ Синхронизировать с маркетплейсами</button>
-  <button id="resetBtn" class="ghost" title="Вернуть исходные данные тестового задания">Сбросить данные</button>
 </header>
 <nav id="tabs">
   <button data-tab="overview" class="active">Обзор</button>
@@ -409,7 +425,8 @@ async function loadOverview() {
     { key: "marketplace_name", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
     ...EXPENSE_TYPES.map(([key, label]) => ({ key, title: label, render: r => rub(r[key]), cls: r => costCls(r[key]), drill: r => showBreakdown("expenses", { marketplace: r.marketplace, expense_type: key }, `${label}, ${r.marketplace_name}`) })),
     { key: "expenses", title: "Всего", render: r => rub(r.expenses), cls: r => costCls(r.expenses), drill: r => showBreakdown("expenses", { marketplace: r.marketplace }, r.marketplace_name) },
-    { key: "share", title: "% выручки", render: r => r.net_revenue ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10) : "—" },
+    { key: "share", title: "% выручки", render: r => r.net_revenue > 0 ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10)
+      : `<span class="muted" title="Чистая выручка за период ${rub(r.net_revenue)}: все продажи вернулись, поэтому долю посчитать нельзя. Расходы при этом понесены.">нет выручки</span>` },
   ];
   mount("#tblExpenses", table(expCols, [...mps].sort((a, b) => b.expenses - a.expenses),
     { foot: { marketplace_name: "Итого", ...Object.fromEntries(EXPENSE_TYPES.map(([k]) => [k, rub(t[k])])), expenses: rub(t.expenses), share: t.net_revenue ? pct(Math.round(t.expenses / t.net_revenue * 1000) / 10) : "—" } }));
@@ -631,6 +648,8 @@ $("#saleFormToggle").addEventListener("click", () => {
 });
 
 $("#syncBtn").addEventListener("click", async () => {
+  const btn = $("#syncBtn");
+  btn.disabled = true;
   try {
     const { results } = await api("/api/sync", { method: "POST" });
     const lines = results.map(r => `${r.marketplace.toUpperCase()}: новых ${r.inserted}, обновлено ${r.updated}, без изменений ${r.unchanged}` +
@@ -638,7 +657,7 @@ $("#syncBtn").addEventListener("click", async () => {
     toast("Синхронизация завершена\n" + lines.join("\n"), results.some(r => r.status !== "success"));
     await reloadMeta();
     await refresh();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(e.message, true); } finally { btn.disabled = false; }
 });
 $("#resetBtn").addEventListener("click", async () => {
   if (!confirm("Удалить все изменения и вернуть исходные данные задания?")) return;
@@ -662,7 +681,7 @@ function renderSyncInfo() {
   }
   const el = $("#syncInfo");
   el.className = "sync-info" + (stale ? " stale" : "");
-  el.innerHTML = `${stale ? "⚠ " : ""}Данные площадок: ${parts.join(" · ")}`;
+  el.innerHTML = `${stale ? "⚠ " : ""}Обновлено — ${parts.join("<br>")}`;
   el.title = stale ? `Данные старше ${SYNC_STALE_HOURS} ч или не загружались — цифры могут быть неполными` : "";
 }
 async function reloadMeta() {
