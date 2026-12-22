@@ -1,0 +1,27 @@
+{
+  "_comment": "Simplified imitation of Wildberries Statistics API /api/v5/supplier/reportDetailByPeriod rows",
+  "rows": [
+    {
+      "rrd_id": 5001,
+      "srid": "WB-2001",
+      "nm_id": 111001,
+      "doc_type_name": "Продажа",
+      "quantity": 1,
+      "retail_price_withdisc_rub": 1500,
+      "sale_dt": "2026-12-06T11:20:00",
+      "delivery_rub": 0
+    },
+    {
+      "rrd_id": 5002,
+      "srid": "WB-2001",
+      "nm_id": 111001,
+      "doc_type_name": "Возврат",
+      "quantity": 1,
+      "retail_price_withdisc_rub": 1500,
+      "sale_dt": "2026-12-10T16:45:00",
+      "delivery_rub": 50,
+      "return_kind": "defect",
+      "return_reason": "Брак"
+    }
+  ]
+}

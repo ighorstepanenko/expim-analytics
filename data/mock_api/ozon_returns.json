@@ -1,0 +1,14 @@
+{
+  "_comment": "Simplified imitation of Ozon Seller API /v1/returns/list response",
+  "returns": [
+    {
+      "id": 7001,
+      "posting_number": "OZ-1002",
+      "product": {"offer_id": "EXP-B", "quantity": 1},
+      "logistic": {"return_date": "2026-12-09T14:05:00Z"},
+      "visual": {"status": {"sys_name": "ReturnedToStock"}},
+      "return_reason_name": "Не подошёл",
+      "logistic_return_amount": "80.00"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "_comment": "Simplified imitation of Ozon Seller API /v3/posting/fbo/list response",
+  "result": [
+    {
+      "posting_number": "OZ-1001",
+      "status": "delivered",
+      "in_process_at": "2026-12-05T09:12:00Z",
+      "products": [{"offer_id": "EXP-A", "name": "Товар А", "quantity": 2, "price": "1500.00"}]
+    },
+    {
+      "posting_number": "OZ-1002",
+      "status": "delivered",
+      "in_process_at": "2026-12-07T15:40:00Z",
+      "products": [{"offer_id": "EXP-B", "name": "Товар Б", "quantity": 2, "price": "1200.00"}]
+    }
+  ]
+}

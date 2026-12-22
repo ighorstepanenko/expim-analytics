@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EXPIM — управленческая аналитика</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #fff; --text: #1c2733; --muted: #6b7785; --line: #e3e7ec;
+    --accent: #0f6b5c; --pos: #1a7f37; --neg: #c62828; --warn: #b26a00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; color: var(--accent); }
+  .period { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ghost { background: transparent; }
+  button.chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 14px; background: none; color: var(--muted); }
+  nav button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  main { padding: 20px 24px 40px; max-width: 1400px; margin: 0 auto; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; cursor: pointer; transition: box-shadow .15s; }
+  .kpi:hover { box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  .kpi .value { font-size: 24px; font-weight: 650; margin-top: 4px; white-space: nowrap; }
+  .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .kpi.main { border-color: var(--accent); border-width: 2px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; overflow-x: auto; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  .card h2 small { font-weight: 400; color: var(--muted); }
+  .insights { background: #eaf5f2; border-color: #bfe0d8; }
+  .insights ul { margin: 0; padding-left: 18px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  th:first-child, td:first-child, td.l, th.l { text-align: left; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: #f6f9fb; }
+  td.link { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+  tfoot td { font-weight: 650; border-top: 2px solid var(--line); }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .muted { color: var(--muted); }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; background: #eef1f4; }
+  .badge.ozon { background: #e3edff; color: #1f4fbf; } .badge.wb { background: #f6e6fb; color: #7b1fa2; }
+  .badge.write_off { background: #fde8e8; color: var(--neg); } .badge.restock { background: #e6f4ea; color: var(--pos); }
+  .chart-box { position: relative; height: 240px; }
+  form.inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+  form.inline label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+  form.inline input, form.inline select { width: 130px; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; right: 20px; bottom: 20px; background: #1c2733; color: #fff; padding: 12px 16px; border-radius: 8px; max-width: 440px; box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 20; white-space: pre-line; }
+  .toast.error { background: var(--neg); }
+  .modal-bg { position: fixed; inset: 0; background: rgba(20,30,40,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; z-index: 10; overflow-y: auto; }
+  .modal { background: #fff; border-radius: 12px; width: min(1000px, 100%); padding: 20px 24px; }
+  .modal h3 { margin: 0 0 4px; }
+  .modal .formula { color: var(--muted); margin-bottom: 12px; }
+  .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+  .section-row td { background: #f4f6f8; font-weight: 600; text-align: left; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EXPIM · Аналитика</h1>
+  <div class="period">
+    <button class="chip" data-preset="month">Декабрь 2026</button>
+    <button class="chip" data-preset="all">Всё время</button>
+    <input type="date" id="dateFrom"> — <input type="date" id="dateTo">
+  </div>
+  <div class="spacer"></div>
+  <button id="syncBtn" title="Загрузить продажи и возвраты из API Ozon и WB (имитация)">⟳ Синхронизировать с маркетплейсами</button>
+  <button id="resetBtn" class="ghost" title="Вернуть исходные данные тестового задания">Сбросить данные</button>
+</header>
+<nav id="tabs">
+  <button data-tab="overview" class="active">Обзор</button>
+  <button data-tab="returns">Возвраты</button>
+  <button data-tab="stock">Остатки</button>
+  <button data-tab="sales">Продажи</button>
+  <button data-tab="purchases">Поступления</button>
+</nav>
+<main>
+  <!-- OVERVIEW -->
+  <section id="tab-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="card insights" id="insights"></div>
+    <div class="grid2">
+      <div class="card"><h2>Прибыль по товарам <small>· клик по цифре — из чего она сложилась</small></h2>
+        <div class="chart-box"><canvas id="chartProducts"></canvas></div><div id="tblProducts"></div></div>
+      <div class="card"><h2>Площадки</h2>
+        <div class="chart-box"><canvas id="chartMarketplaces"></canvas></div><div id="tblMarketplaces"></div></div>
+    </div>
+    <div class="card"><h2>Где самые высокие расходы <small>· доля от выручки площадки</small></h2>
+      <div class="grid2"><div class="chart-box"><canvas id="chartExpenses"></canvas></div><div id="tblExpenses"></div></div></div>
+    <div class="card"><h2>Детализация: товар × площадка</h2><div id="tblRows"></div></div>
+  </section>
+
+  <!-- RETURNS -->
+  <section id="tab-returns" class="hidden">
+    <div class="kpis" id="returnsKpis"></div>
+    <div class="grid2">
+      <div class="card"><h2>По товарам</h2><div id="tblReturnsProducts"></div></div>
+      <div class="card"><h2>По площадкам</h2><div id="tblReturnsMarketplaces"></div></div>
+    </div>
+    <div class="card"><h2>Возвраты <small>· клик — исходная продажа</small></h2><div id="tblReturns"></div></div>
+  </section>
+
+  <!-- STOCK -->
+  <section id="tab-stock" class="hidden">
+    <div class="kpis" id="stockKpis"></div>
+    <div class="card"><h2>Остатки по партиям FIFO <small id="stockAsOf"></small></h2><div id="tblStock"></div></div>
+  </section>
+
+  <!-- SALES -->
+  <section id="tab-sales" class="hidden">
+    <div class="card"><h2>Добавить продажу</h2>
+      <form class="inline" id="saleForm">
+        <label>Площадка<select name="marketplace" required></select></label>
+        <label>Товар<select name="product_id" required></select></label>
+        <label>Дата<input type="date" name="sale_date" required></label>
+        <label>Кол-во<input type="number" name="quantity" min="1" step="1" required></label>
+        <label>Цена за ед., ₽<input type="number" name="unit_price" min="0" step="0.01" required></label>
+        <label>Комиссия, ₽<input type="number" name="commission" min="0" step="0.01" value="0"></label>
+        <label>Логистика, ₽<input type="number" name="logistics" min="0" step="0.01" value="0"></label>
+        <label>Реклама, ₽<input type="number" name="ads" min="0" step="0.01" value="0"></label>
+        <button class="primary">Добавить</button>
+      </form></div>
+    <div class="card"><h2>Продажи <small>· клик — детализация расчёта</small></h2><div id="tblSales"></div></div>
+  </section>
+
+  <!-- PURCHASES -->
+  <section id="tab-purchases" class="hidden">
+    <div class="card"><h2>Добавить поступление</h2>
+      <form class="inline" id="purchaseForm">
+        <label>Товар<select name="product_id" required></select></label>
+        <label>Дата<input type="date" name="purchase_date" required></label>
+        <label>Кол-во<input type="number" name="quantity" min="1" step="1" required></label>
+        <label>Цена закупки, ₽<input type="number" name="unit_cost" min="0" step="0.01" required></label>
+        <button class="primary">Добавить</button>
+      </form></div>
+    <div class="card"><h2>Поступления (партии)</h2><div id="tblPurchases"></div></div>
+  </section>
+</main>
+
+<div id="modal" class="modal-bg hidden"><div class="modal" id="modalBody"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const MONEY = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+const rub = (v) => v == null ? "—" : MONEY.format(v) + " ₽";
+const pct = (v) => v == null ? "—" : MONEY.format(v) + "%";
+const signCls = (v) => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtDate = (d) => d ? d.split("-").reverse().join(".") : "—";
+const mpBadge = (code, name) => `<span class="badge ${code}">${esc(name || code)}</span>`;
+const DISPOSITION = { restock: "В остаток", write_off: "Брак, списан" };
+const EXPENSE_TYPES = [["commission", "Комиссия"], ["logistics", "Логистика"], ["ads", "Реклама"], ["return_logistics", "Обратная логистика"]];
+
+const state = { tab: "overview", meta: null, charts: {} };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg).join("; ") : body.detail;
+    throw new Error(detail || `Ошибка ${res.status}`);
+  }
+  return body;
+}
+const period = () => ({ date_from: $("#dateFrom").value || "0001-01-01", date_to: $("#dateTo").value || "9999-12-31" });
+const qs = (extra = {}) => new URLSearchParams(Object.fromEntries(
+  Object.entries({ ...period(), ...extra }).filter(([, v]) => v != null && v !== ""))).toString();
+
+function toast(msg, error = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast" + (error ? " error" : "");
+  clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.add("hidden"), error ? 7000 : 5000);
+}
+
+function table(cols, rows, { foot, onRow } = {}) {
+  const head = cols.map(c => `<th class="${c.l ? "l" : ""}">${c.title}</th>`).join("");
+  const body = rows.map((r, i) => `<tr data-i="${i}" class="${onRow ? "click" : ""}">${cols.map(c => {
+    const v = c.render ? c.render(r) : esc(r[c.key]);
+    const cls = [c.l ? "l" : "", c.cls ? c.cls(r) : "", c.drill ? "link" : ""].join(" ");
+    return `<td class="${cls}" ${c.drill ? `data-drill="${c.key}"` : ""}>${v}</td>`;
+  }).join("")}</tr>`).join("");
+  const footer = foot ? `<tfoot><tr>${cols.map(c => `<td class="${c.l ? "l" : ""}">${foot[c.key] ?? ""}</td>`).join("")}</tr></tfoot>` : "";
+  const el = document.createElement("div");
+  el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length}" class="muted l">Нет данных за период</td></tr>`}</tbody>${footer}</table>`;
+  el.querySelectorAll("tbody tr[data-i]").forEach(tr => {
+    const row = rows[+tr.dataset.i];
+    tr.querySelectorAll("td[data-drill]").forEach(td => td.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cols.find(c => c.key === td.dataset.drill).drill(row);
+    }));
+    if (onRow) tr.addEventListener("click", () => onRow(row));
+  });
+  return el;
+}
+const mount = (sel, el) => { const c = $(sel); c.innerHTML = ""; c.appendChild(el); };
+
+function chart(id, config) {
+  if (typeof Chart === "undefined") return;  // offline: tables still work
+  state.charts[id]?.destroy();
+  state.charts[id] = new Chart(document.getElementById(id), config);
+}
+
+function kpi(label, value, sub, onClick, cls = "") {
+  const el = document.createElement("div");
+  el.className = "kpi " + cls;
+  el.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div>`;
+  if (onClick) el.addEventListener("click", onClick);
+  return el;
+}
+
+// ---------------------------------------------------------------- drill-down
+async function showBreakdown(metric, filters = {}, subtitle = "") {
+  try {
+    const d = await api(`/api/breakdown/${metric}?` + qs(filters));
+    let html = `<div class="modal-head"><div><h3>${esc(d.title)} ${subtitle ? "· " + esc(subtitle) : ""}: ${rub(d.total)}</h3>
+      <div class="formula">${esc(d.formula)} · период ${fmtDate(period().date_from)} — ${fmtDate(period().date_to)}</div></div>
+      <button onclick="closeModal()">✕</button></div>`;
+    html += `<table><thead><tr><th class="l">Дата</th><th class="l">Операция</th><th class="l">Площадка</th><th class="l">Товар</th><th>Кол-во</th><th>За ед.</th><th>Сумма</th></tr></thead><tbody>`;
+    let section = null, subtotal = 0;
+    const sections = {};
+    d.lines.forEach(l => sections[l.section] = (sections[l.section] || 0) + l.amount);
+    for (const l of d.lines) {
+      if (l.section !== section) {
+        section = l.section;
+        html += `<tr class="section-row"><td colspan="6">${esc(section)}</td><td style="text-align:right">${rub(sections[section])}</td></tr>`;
+      }
+      html += `<tr class="${l.sale_id ? "click" : ""}" ${l.sale_id ? `onclick="showSale(${l.sale_id})"` : ""}>
+        <td class="l">${fmtDate(l.op_date)}</td><td class="l">${esc(l.label)}</td><td class="l">${esc(l.marketplace)}</td>
+        <td class="l">${esc(l.product)}</td><td>${l.quantity ?? ""}</td><td>${l.unit != null ? rub(l.unit) : ""}</td>
+        <td class="${signCls(l.amount)}">${rub(l.amount)}</td></tr>`;
+    }
+    if (!d.lines.length) html += `<tr><td colspan="7" class="l muted">Нет операций за период</td></tr>`;
+    html += `</tbody><tfoot><tr><td colspan="6" class="l">Итого</td><td>${rub(d.total)}</td></tr></tfoot></table>`;
+    openModal(html);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function showSale(id) {
+  try {
+    const d = await api(`/api/sales/${id}`);
+    const s = d.sale;
+    const alloc = d.allocations.map(a => `<tr><td class="l">Партия от ${fmtDate(a.purchase_date)}${a.via_return ? " (вернулась с возвратом)" : ""}</td><td>${a.quantity}</td><td>${rub(a.unit_cost)}</td><td>${rub(a.amount)}</td></tr>`).join("");
+    const exp = d.expenses.map(e => `<tr><td class="l">${esc(e.label)}</td><td></td><td></td><td>${rub(e.amount)}</td></tr>`).join("");
+    const ret = d.returns.map(r => `<tr><td class="l">${fmtDate(r.return_date)} · ${r.quantity} шт. · <span class="badge ${r.disposition}">${DISPOSITION[r.disposition]}</span> ${esc(r.reason || "")}</td><td></td><td></td><td>сторно себестоимости ${rub(r.cost)}</td></tr>`).join("");
+    const returnedRevenue = s.returned_qty * s.unit_price;
+    openModal(`<div class="modal-head"><div><h3>Продажа ${esc(s.external_id || "#" + s.id)} · ${mpBadge(s.marketplace, s.marketplace_name)} · ${esc(s.product)}</h3>
+      <div class="formula">${fmtDate(s.sale_date)} · ${s.quantity} шт. × ${rub(s.unit_price)} · источник: ${s.source === "api" ? "API площадки" : "ручной ввод"}</div></div>
+      <button onclick="closeModal()">✕</button></div>
+      <table><thead><tr><th class="l">Строка расчёта</th><th>Кол-во</th><th>За ед.</th><th>Сумма</th></tr></thead><tbody>
+      <tr class="section-row"><td colspan="3">Выручка</td><td style="text-align:right">${rub(s.revenue)}</td></tr>
+      ${s.returned_qty ? `<tr><td class="l">Минус возвраты</td><td>${s.returned_qty}</td><td>${rub(s.unit_price)}</td><td class="neg">${rub(-returnedRevenue)}</td></tr>` : ""}
+      <tr class="section-row"><td colspan="3">Себестоимость по FIFO</td><td style="text-align:right">${rub(s.cogs)}</td></tr>${alloc}
+      <tr class="section-row"><td colspan="3">Расходы</td><td style="text-align:right">${rub(s.expenses)}</td></tr>${exp || `<tr><td class="l muted" colspan="4">нет</td></tr>`}
+      ${ret ? `<tr class="section-row"><td colspan="4">Возвраты</td></tr>${ret}` : ""}
+      </tbody><tfoot><tr><td class="l" colspan="3">Прибыль по продаже (с учётом возвратов)</td><td class="${signCls(s.profit)}">${rub(s.profit)}</td></tr></tfoot></table>`);
+  } catch (e) { toast(e.message, true); }
+}
+function openModal(html) { $("#modalBody").innerHTML = html; $("#modal").classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); }
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+// ---------------------------------------------------------------- overview
+const pnlCols = (labelKey, labelTitle, filterOf) => [
+  { key: labelKey, title: labelTitle, l: true, render: r => labelKey === "marketplace_name" ? mpBadge(r.marketplace, r.marketplace_name) : esc(r[labelKey]) },
+  { key: "sold_qty", title: "Продано, шт." },
+  { key: "net_revenue", title: "Выручка", render: r => rub(r.net_revenue), drill: r => showBreakdown("revenue", filterOf(r), r[labelKey]) },
+  { key: "cogs", title: "Себестоимость", render: r => rub(r.cogs), drill: r => showBreakdown("cogs", filterOf(r), r[labelKey]) },
+  { key: "expenses", title: "Расходы", render: r => rub(r.expenses), drill: r => showBreakdown("expenses", filterOf(r), r[labelKey]) },
+  { key: "write_offs", title: "Брак", render: r => rub(r.write_offs), drill: r => showBreakdown("write_offs", filterOf(r), r[labelKey]) },
+  { key: "profit", title: "Прибыль", render: r => rub(r.profit), cls: r => signCls(r.profit), drill: r => showBreakdown("profit", filterOf(r), r[labelKey]) },
+  { key: "margin", title: "Маржа", render: r => pct(r.margin), cls: r => signCls(r.margin) },
+];
+
+async function loadOverview() {
+  const d = await api("/api/dashboard?" + qs());
+  const t = d.totals;
+  const k = $("#kpis"); k.innerHTML = "";
+  k.append(
+    kpi("Прибыль", `<span class="${signCls(t.profit)}">${rub(t.profit)}</span>`, `маржа ${pct(t.margin)}`, () => showBreakdown("profit"), "main"),
+    kpi("Выручка", rub(t.net_revenue), t.returns ? `продажи ${rub(t.gross_revenue)} − возвраты ${rub(t.returns)}` : `${t.sold_qty} шт. продано`, () => showBreakdown("revenue")),
+    kpi("Себестоимость (FIFO)", rub(t.cogs), t.net_revenue ? `${pct(Math.round(t.cogs / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("cogs")),
+    kpi("Расходы площадок", rub(t.expenses), t.net_revenue ? `${pct(Math.round(t.expenses / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("expenses")),
+    kpi("Деньги в остатках", rub(t.stock_value), `${t.stock_qty} шт. на ${fmtDate(d.stock.as_of)}`, () => switchTab("stock")),
+    kpi("Потери от возвратов", `<span class="${t.returns_loss ? "neg" : ""}">${rub(t.returns_loss)}</span>`, `${t.returned_qty} шт. возвращено, брак ${rub(t.write_offs)}`, () => showBreakdown("returns_loss")),
+  );
+
+  // insights: answers to the owner's morning questions in plain words
+  const ins = [];
+  const prods = d.by_product, mps = d.by_marketplace;
+  if (prods.length) {
+    const best = prods[0];
+    ins.push(`Больше всего прибыли приносит <b>${esc(best.product)}</b>: ${rub(best.profit)} (маржа ${pct(best.margin)}).`);
+    prods.filter(p => p.profit < 0).forEach(p => ins.push(`<span class="neg">Убыточный товар: <b>${esc(p.product)}</b> (${rub(p.profit)})</span>.`));
+  }
+  if (mps.length) {
+    const byShare = mps.filter(m => m.net_revenue > 0).map(m => ({ ...m, share: m.expenses / m.net_revenue * 100 })).sort((a, b) => b.share - a.share);
+    if (byShare.length) ins.push(`Самая высокая доля расходов — <b>${esc(byShare[0].marketplace_name)}</b>: ${pct(Math.round(byShare[0].share * 10) / 10)} выручки (${rub(byShare[0].expenses)}).`);
+    const worstMp = [...mps].sort((a, b) => (a.margin ?? 0) - (b.margin ?? 0))[0];
+    if (mps.length > 1) ins.push(`Самая низкая маржа — <b>${esc(worstMp.marketplace_name)}</b>: ${pct(worstMp.margin)}.`);
+  }
+  if (t.returned_qty) ins.push(`Возвраты: ${t.returned_qty} шт., потери ${rub(t.returns_loss)} — подробнее во вкладке «Возвраты».`);
+  ins.push(`В товарных остатках заморожено ${rub(t.stock_value)}.`);
+  $("#insights").innerHTML = `<h2>Коротко за период</h2><ul>${ins.map(i => `<li>${i}</li>`).join("")}</ul>`;
+
+  const totalRow = { ...t, product: "Итого", marketplace_name: "Итого" };
+  const foot = (labelKey) => Object.fromEntries(pnlCols(labelKey, "", () => ({})).map(c => [c.key, c.key === labelKey ? "Итого" : c.key === "sold_qty" ? t.sold_qty : c.key === "margin" ? pct(t.margin) : rub(totalRow[c.key])]));
+  mount("#tblProducts", table(pnlCols("product", "Товар", r => ({ product_id: r.product_id })), prods, { foot: foot("product") }));
+  mount("#tblMarketplaces", table(pnlCols("marketplace_name", "Площадка", r => ({ marketplace: r.marketplace })), mps, { foot: foot("marketplace_name") }));
+  mount("#tblRows", table([
+    { key: "product", title: "Товар", l: true },
+    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    ...pnlCols("product", "", r => ({ product_id: r.product_id, marketplace: r.marketplace })).slice(1),
+  ], d.rows));
+
+  const bar = (labels, values) => ({
+    type: "bar",
+    data: { labels, datasets: [
+      { label: "Прибыль, ₽", data: values.map(v => v.profit), backgroundColor: values.map(v => v.profit >= 0 ? "#2e9e6a" : "#d9534f") },
+      { label: "Расходы, ₽", data: values.map(v => v.expenses), backgroundColor: "#f0ad4e" },
+      { label: "Себестоимость, ₽", data: values.map(v => v.cogs), backgroundColor: "#9fb3c8" },
+    ] },
+    options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } },
+  });
+  chart("chartProducts", bar(prods.map(p => p.product), prods));
+  chart("chartMarketplaces", bar(mps.map(m => m.marketplace_name), mps));
+
+  // expenses structure
+  const colors = { commission: "#5b8def", logistics: "#f0ad4e", ads: "#ab47bc", return_logistics: "#d9534f" };
+  chart("chartExpenses", {
+    type: "bar",
+    data: { labels: mps.map(m => m.marketplace_name), datasets: EXPENSE_TYPES.map(([key, label]) => ({ label, data: mps.map(m => m[key]), backgroundColor: colors[key] })) },
+    options: { maintainAspectRatio: false, indexAxis: "y", scales: { x: { stacked: true }, y: { stacked: true } }, plugins: { legend: { position: "bottom" } } },
+  });
+  const expCols = [
+    { key: "marketplace_name", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    ...EXPENSE_TYPES.map(([key, label]) => ({ key, title: label, render: r => rub(r[key]), drill: r => showBreakdown("expenses", { marketplace: r.marketplace, expense_type: key }, `${label}, ${r.marketplace_name}`) })),
+    { key: "expenses", title: "Всего", render: r => rub(r.expenses), drill: r => showBreakdown("expenses", { marketplace: r.marketplace }, r.marketplace_name) },
+    { key: "share", title: "% выручки", render: r => r.net_revenue ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10) : "—" },
+  ];
+  mount("#tblExpenses", table(expCols, [...mps].sort((a, b) => b.expenses - a.expenses),
+    { foot: { marketplace_name: "Итого", ...Object.fromEntries(EXPENSE_TYPES.map(([k]) => [k, rub(t[k])])), expenses: rub(t.expenses), share: t.net_revenue ? pct(Math.round(t.expenses / t.net_revenue * 1000) / 10) : "—" } }));
+}
+
+// ---------------------------------------------------------------- returns
+async function loadReturns() {
+  const d = await api("/api/returns-report?" + qs());
+  const s = d.summary;
+  const k = $("#returnsKpis"); k.innerHTML = "";
+  k.append(
+    kpi("Потери от возвратов", `<span class="${s.losses.total ? "neg" : ""}">${rub(s.losses.total)}</span>`, "логистика + брак + невозвратные расходы", () => showBreakdown("returns_loss"), "main"),
+    kpi("Доля возвратов", pct(s.rate_qty), `${s.returned_qty} из ${s.sold_qty} шт.`),
+    kpi("Возвращено выручки", rub(s.returns), `${pct(s.rate_amount)} от продаж`, () => showBreakdown("revenue")),
+    kpi("Брак (списано)", rub(s.losses.write_offs), `${s.written_off_qty} шт.; в остаток вернулось ${s.restocked_qty} шт.`, () => showBreakdown("write_offs")),
+    kpi("Обратная логистика", rub(s.losses.return_logistics), "", () => showBreakdown("expenses", { expense_type: "return_logistics" }, "обратная логистика")),
+    kpi("Невозвратные расходы продаж", rub(s.losses.sunk_sale_expenses), "комиссия, логистика, реклама по вернувшимся шт."),
+  );
+  const cols = (labelKey, filterOf) => [
+    { key: "name", title: labelKey === "marketplace" ? "Площадка" : "Товар", l: true, render: r => labelKey === "marketplace" ? mpBadge(r.marketplace, r.name) : esc(r.name) },
+    { key: "sold_qty", title: "Продано" },
+    { key: "returned_qty", title: "Возвращено" },
+    { key: "rate_qty", title: "Доля, шт.", render: r => pct(r.rate_qty), cls: r => r.rate_qty >= 20 ? "neg" : "" },
+    { key: "returns", title: "Сумма возвратов", render: r => rub(r.returns) },
+    { key: "written_off_qty", title: "Брак, шт." },
+    { key: "losses", title: "Потери", render: r => rub(r.losses.total), cls: r => r.losses.total ? "neg" : "", drill: r => showBreakdown("returns_loss", filterOf(r), r.name) },
+  ];
+  mount("#tblReturnsProducts", table(cols("product", r => ({ product_id: r.product_id })), d.by_product));
+  mount("#tblReturnsMarketplaces", table(cols("marketplace", r => ({ marketplace: r.marketplace })), d.by_marketplace));
+  mount("#tblReturns", table([
+    { key: "return_date", title: "Дата", l: true, render: r => fmtDate(r.return_date) },
+    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    { key: "product", title: "Товар", l: true },
+    { key: "sale_external_id", title: "Продажа", l: true, render: r => `${esc(r.sale_external_id || "#" + r.sale_id)} от ${fmtDate(r.sale_date)}` },
+    { key: "quantity", title: "Шт." },
+    { key: "disposition", title: "Судьба товара", l: true, render: r => `<span class="badge ${r.disposition}">${DISPOSITION[r.disposition]}</span>` },
+    { key: "reason", title: "Причина", l: true },
+    { key: "revenue_reversed", title: "Выручка назад", render: r => rub(r.revenue_reversed) },
+    { key: "return_logistics", title: "Обр. логистика", render: r => rub(r.return_logistics) },
+    { key: "loss", title: "Потери", render: r => rub(r.loss), cls: () => "neg" },
+  ], d.items, { onRow: r => showSale(r.sale_id) }));
+}
+
+// ---------------------------------------------------------------- stock
+async function loadStock() {
+  const d = await api("/api/stock?" + new URLSearchParams({ date_to: period().date_to }));
+  $("#stockAsOf").textContent = `· на ${fmtDate(d.as_of)}`;
+  const k = $("#stockKpis"); k.innerHTML = "";
+  k.append(kpi("Деньги в остатках", rub(d.value), `${d.quantity} шт.`, null, "main"));
+  d.products.forEach(p => k.append(kpi(esc(p.product), rub(p.value), `${p.quantity} шт.`)));
+  const rows = d.products.flatMap(p => p.lots.length ? p.lots.map(l => ({ product: p.product, ...l })) : [{ product: p.product, empty: true }]);
+  mount("#tblStock", table([
+    { key: "product", title: "Товар", l: true },
+    { key: "purchase_date", title: "Партия от", l: true, render: r => r.empty ? `<span class="muted">нет остатка</span>` : fmtDate(r.purchase_date) + (r.via_return ? ` <span class="badge restock">вернулась ${fmtDate(r.arrived)}</span>` : "") },
+    { key: "quantity", title: "Кол-во", render: r => r.quantity ?? "" },
+    { key: "unit_cost", title: "Цена закупки", render: r => r.empty ? "" : rub(r.unit_cost) },
+    { key: "value", title: "Стоимость", render: r => r.empty ? "" : rub(r.value) },
+  ], rows, { foot: { product: "Итого", quantity: d.quantity, value: rub(d.value) } }));
+}
+
+// ---------------------------------------------------------------- operations
+async function loadSales() {
+  const rows = await api("/api/sales?" + qs());
+  mount("#tblSales", table([
+    { key: "sale_date", title: "Дата", l: true, render: r => fmtDate(r.sale_date) },
+    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    { key: "product", title: "Товар", l: true },
+    { key: "external_id", title: "ID площадки", l: true, render: r => esc(r.external_id || "ручной ввод") },
+    { key: "quantity", title: "Кол-во" },
+    { key: "unit_price", title: "Цена", render: r => rub(r.unit_price) },
+    { key: "revenue", title: "Выручка", render: r => rub(r.revenue) },
+    { key: "cogs", title: "Себест. FIFO", render: r => rub(r.cogs) },
+    { key: "expenses", title: "Расходы", render: r => rub(r.expenses) },
+    { key: "returned_qty", title: "Возвр.", render: r => r.returned_qty || "" },
+    { key: "profit", title: "Прибыль", render: r => rub(r.profit), cls: r => signCls(r.profit) },
+  ], rows, { onRow: r => showSale(r.id) }));
+}
+
+async function loadPurchases() {
+  const rows = await api("/api/purchases?" + qs());
+  mount("#tblPurchases", table([
+    { key: "purchase_date", title: "Дата", l: true, render: r => fmtDate(r.purchase_date) },
+    { key: "product", title: "Товар", l: true },
+    { key: "quantity", title: "Кол-во" },
+    { key: "unit_cost", title: "Цена закупки", render: r => rub(r.unit_cost) },
+    { key: "amount", title: "Сумма", render: r => rub(r.amount) },
+    { key: "sold_qty", title: "Списано в продажи", render: r => `${r.sold_qty} из ${r.quantity}` },
+  ], rows));
+}
+
+const loaders = { overview: loadOverview, returns: loadReturns, stock: loadStock, sales: loadSales, purchases: loadPurchases };
+async function refresh() {
+  try { await loaders[state.tab](); } catch (e) { toast(e.message, true); }
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + tab));
+  refresh();
+}
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+function setPreset(preset) {
+  document.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c.dataset.preset === preset));
+  if (preset === "month") { $("#dateFrom").value = "2026-12-01"; $("#dateTo").value = "2026-12-31"; }
+  if (preset === "all") { $("#dateFrom").value = state.meta.min_date || ""; $("#dateTo").value = state.meta.max_date || ""; }
+  refresh();
+}
+document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => setPreset(c.dataset.preset)));
+["#dateFrom", "#dateTo"].forEach(s => $(s).addEventListener("change", () => {
+  document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+  refresh();
+}));
+
+function formData(form) {
+  const data = Object.fromEntries(new FormData(form));
+  for (const k of ["product_id", "quantity"]) if (k in data) data[k] = parseInt(data[k], 10);
+  for (const k of ["unit_price", "unit_cost", "commission", "logistics", "ads"]) if (k in data) data[k] = parseFloat(data[k] || "0");
+  return data;
+}
+async function submit(form, url, okMsg) {
+  try {
+    await api(url, { method: "POST", body: JSON.stringify(formData(form)) });
+    toast(okMsg + " Показатели пересчитаны.");
+    form.reset();
+    fillForms();
+    await refresh();
+  } catch (e) { toast("Не сохранено: " + e.message, true); }
+}
+$("#saleForm").addEventListener("submit", (e) => { e.preventDefault(); submit(e.target, "/api/sales", "Продажа добавлена."); });
+$("#purchaseForm").addEventListener("submit", (e) => { e.preventDefault(); submit(e.target, "/api/purchases", "Поступление добавлено."); });
+
+function fillForms() {
+  const products = state.meta.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  document.querySelectorAll("select[name=product_id]").forEach(s => s.innerHTML = products);
+  document.querySelector("select[name=marketplace]").innerHTML = state.meta.marketplaces.map(m => `<option value="${m.code}">${esc(m.name)}</option>`).join("");
+  const today = period().date_to < "9999" ? period().date_to : new Date().toISOString().slice(0, 10);
+  document.querySelectorAll("input[type=date][name]").forEach(i => { if (!i.value) i.value = today; });
+}
+
+$("#syncBtn").addEventListener("click", async () => {
+  try {
+    const { results } = await api("/api/sync", { method: "POST" });
+    const lines = results.map(r => `${r.marketplace.toUpperCase()}: новых ${r.inserted}, обновлено ${r.updated}, без изменений ${r.unchanged}` +
+      (r.errors.length ? `\n  ⚠ ${r.errors.join("\n  ⚠ ")}` : ""));
+    toast("Синхронизация завершена\n" + lines.join("\n"), results.some(r => r.status !== "success"));
+    state.meta = await api("/api/meta");
+    await refresh();
+  } catch (e) { toast(e.message, true); }
+});
+$("#resetBtn").addEventListener("click", async () => {
+  if (!confirm("Удалить все изменения и вернуть исходные данные задания?")) return;
+  await api("/api/reset", { method: "POST" });
+  state.meta = await api("/api/meta");
+  toast("Данные сброшены к исходным.");
+  await refresh();
+});
+
+(async () => {
+  state.meta = await api("/api/meta");
+  setPreset("month");
+  fillForms();
+})();
+</script>
+</body>
+</html>

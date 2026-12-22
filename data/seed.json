@@ -1,0 +1,24 @@
+{
+  "_comment": "Test data from the assignment. Year is not specified there, 2026 is assumed. Amounts are in rubles.",
+  "marketplaces": [
+    {"code": "ozon", "name": "Ozon"},
+    {"code": "wb", "name": "Wildberries"}
+  ],
+  "products": [
+    {"sku": "EXP-A", "name": "Товар А", "listings": {"ozon": "EXP-A", "wb": "111001"}},
+    {"sku": "EXP-B", "name": "Товар Б", "listings": {"ozon": "EXP-B", "wb": "111002"}}
+  ],
+  "purchases": [
+    {"date": "2026-12-01", "sku": "EXP-A", "quantity": 1, "unit_cost": 800},
+    {"date": "2026-12-03", "sku": "EXP-A", "quantity": 3, "unit_cost": 1000},
+    {"date": "2026-12-04", "sku": "EXP-B", "quantity": 5, "unit_cost": 600}
+  ],
+  "sales": [
+    {"external_id": "OZ-1001:EXP-A", "date": "2026-12-05", "marketplace": "ozon", "sku": "EXP-A",
+     "quantity": 2, "unit_price": 1500, "expenses": {"commission": 300, "logistics": 100, "ads": 150}},
+    {"external_id": "WB-2001", "date": "2026-12-06", "marketplace": "wb", "sku": "EXP-A",
+     "quantity": 1, "unit_price": 1500, "expenses": {"commission": 150, "logistics": 50, "ads": 100}},
+    {"external_id": "OZ-1002:EXP-B", "date": "2026-12-07", "marketplace": "ozon", "sku": "EXP-B",
+     "quantity": 2, "unit_price": 1200, "expenses": {"commission": 240, "logistics": 120, "ads": 80}}
+  ]
+}

@@ -1,0 +1,108 @@
+import os
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+
+from app import db, operations, reports
+from app.fifo import LedgerError
+from app.integrations.sync import run_sync
+from app.models import PurchaseIn, SaleIn
+
+MOCK_API_DIR = db.ROOT / "data" / "mock_api"
+STATIC_DIR = db.ROOT / "static"
+DEFAULT_DB = db.ROOT / "data" / "expim.db"
+FROM, TO = reports.ALL_TIME
+
+
+def create_app(db_path: str | Path | None = None) -> FastAPI:
+    db_path = Path(db_path or os.environ.get("EXPIM_DB", DEFAULT_DB))
+    db.init_db(db_path)
+
+    app = FastAPI(title="EXPIM — управленческая аналитика", version="0.1.0")
+
+    def get_conn() -> Iterator[sqlite3.Connection]:
+        conn = db.connect(db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    Conn = Depends(get_conn)
+
+    @app.get("/api/meta")
+    def meta(conn=Conn):
+        products = [dict(r) for r in conn.execute("SELECT id, sku, name FROM products ORDER BY name")]
+        marketplaces = [dict(r) for r in conn.execute("SELECT code, name FROM marketplaces ORDER BY id")]
+        bounds = conn.execute(
+            "SELECT MIN(d) AS min_date, MAX(d) AS max_date FROM ("
+            " SELECT purchase_date AS d FROM purchases UNION ALL SELECT sale_date FROM sales"
+            " UNION ALL SELECT return_date FROM returns)"
+        ).fetchone()
+        return {"products": products, "marketplaces": marketplaces, **dict(bounds)}
+
+    @app.get("/api/dashboard")
+    def dashboard(date_from: str = FROM, date_to: str = TO, conn=Conn):
+        return reports.dashboard(conn, date_from, date_to)
+
+    @app.get("/api/returns-report")
+    def returns_report(date_from: str = FROM, date_to: str = TO, conn=Conn):
+        return reports.returns_report(conn, date_from, date_to)
+
+    @app.get("/api/stock")
+    def stock(date_to: str = TO, conn=Conn):
+        return reports.stock(conn, date_to)
+
+    @app.get("/api/purchases")
+    def purchases(date_from: str = FROM, date_to: str = TO, product_id: int | None = None, conn=Conn):
+        return reports.purchases_list(conn, date_from, date_to, product_id)
+
+    @app.get("/api/sales")
+    def sales(date_from: str = FROM, date_to: str = TO, product_id: int | None = None,
+              marketplace: str | None = None, conn=Conn):
+        return reports.sales_list(conn, date_from, date_to, product_id, marketplace)
+
+    @app.get("/api/sales/{sale_id}")
+    def sale_detail(sale_id: int, conn=Conn):
+        detail = reports.sale_detail(conn, sale_id)
+        if detail is None:
+            raise HTTPException(404, "Продажа не найдена")
+        return detail
+
+    @app.get("/api/breakdown/{metric}")
+    def breakdown(metric: str, date_from: str = FROM, date_to: str = TO, product_id: int | None = None,
+                  marketplace: str | None = None, expense_type: str | None = None, conn=Conn):
+        try:
+            return reports.breakdown(conn, metric, date_from, date_to, product_id, marketplace, expense_type)
+        except KeyError:
+            raise HTTPException(404, f"Неизвестный показатель: {metric}")
+
+    @app.post("/api/purchases", status_code=201)
+    def add_purchase(data: PurchaseIn, conn=Conn):
+        try:
+            return {"id": operations.add_purchase(conn, data)}
+        except operations.NotFoundError as exc:
+            raise HTTPException(404, str(exc))
+
+    @app.post("/api/sales", status_code=201)
+    def add_sale(data: SaleIn, conn=Conn):
+        try:
+            return {"id": operations.add_sale(conn, data)}
+        except operations.NotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except LedgerError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/sync")
+    def sync(conn=Conn):
+        return {"results": run_sync(conn, MOCK_API_DIR)}
+
+    @app.post("/api/reset")
+    def reset():
+        db.init_db(db_path, reset=True)
+        return {"status": "ok"}
+
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    return app
