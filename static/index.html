@@ -31,6 +31,12 @@
   .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
   .kpi .value { font-size: 24px; font-weight: 650; margin-top: 4px; white-space: nowrap; }
   .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .kpi .delta { font-size: 12px; margin-top: 6px; font-weight: 600; }
+  .kpi .delta.small { margin-top: 2px; font-weight: 500; }
+  .kpi .delta.muted { font-weight: 400; }
+  .compare-info { font-size: 12px; margin: -6px 0 14px; }
+  .sync-info { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.3; }
+  .sync-info.stale { color: var(--warn); }
   .kpi.main { border-color: var(--accent); border-width: 2px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
@@ -66,6 +72,10 @@
   .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
   .card-head h2 { margin: 0; }
+  .lot-bar { display: inline-flex; width: 110px; height: 8px; background: #dfe9e6; border-radius: 4px; overflow: hidden; vertical-align: middle; }
+  .lot-bar .sold { background: var(--accent); } .lot-bar .defect { background: var(--neg); }
+  .legend { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; }
+  .legend.sold { background: var(--accent); } .legend.defect { background: var(--neg); } .legend.left { background: #dfe9e6; }
   .manual-panel { background: #f7f9fa; border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
   .manual-panel p { margin: 0 0 10px; font-size: 13px; }
   .lot-row td { background: #fafbfc; color: var(--muted); font-size: 13px; }
@@ -79,11 +89,15 @@
 <header>
   <h1>EXPIM · Аналитика</h1>
   <div class="period">
-    <button class="chip" data-preset="month">Декабрь 2026</button>
+    <button class="chip" data-preset="this_month">Этот месяц</button>
+    <button class="chip" data-preset="last_month">Прошлый месяц</button>
+    <button class="chip" data-preset="7d">7 дней</button>
+    <button class="chip" data-preset="30d">30 дней</button>
     <button class="chip" data-preset="all">Всё время</button>
     <input type="date" id="dateFrom"> — <input type="date" id="dateTo">
   </div>
   <div class="spacer"></div>
+  <div id="syncInfo" class="sync-info"></div>
   <button id="syncBtn" title="Загрузить продажи и возвраты из API Ozon и WB (имитация)">⟳ Синхронизировать с маркетплейсами</button>
   <button id="resetBtn" class="ghost" title="Вернуть исходные данные тестового задания">Сбросить данные</button>
 </header>
@@ -98,6 +112,7 @@
   <!-- OVERVIEW -->
   <section id="tab-overview">
     <div class="kpis" id="kpis"></div>
+    <div id="compareInfo" class="compare-info muted"></div>
     <div class="card insights" id="insights"></div>
     <div class="grid2">
       <div class="card"><h2>Прибыль по товарам <small>· клик по цифре — из чего она сложилась</small></h2>
@@ -161,7 +176,7 @@
         <label>Цена закупки, ₽<input type="number" name="unit_cost" min="0" step="0.01" required></label>
         <button class="primary">Добавить</button>
       </form></div>
-    <div class="card"><h2>Поступления (партии)</h2><div id="tblPurchases"></div></div>
+    <div class="card"><h2>Поступления (партии) <small>· <span class="legend sold"></span>продано <span class="legend defect"></span>брак <span class="legend left"></span>на складе</small></h2><div id="tblPurchases"></div></div>
   </section>
 </main>
 
@@ -230,12 +245,33 @@ function chart(id, config) {
   state.charts[id] = new Chart(document.getElementById(id), config);
 }
 
-function kpi(label, value, sub, onClick, cls = "") {
+function kpi(label, value, sub, onClick, cls = "", delta = "") {
   const el = document.createElement("div");
   el.className = "kpi " + cls;
-  el.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div>`;
+  el.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div>${delta}`;
   if (onClick) el.addEventListener("click", onClick);
   return el;
+}
+
+// Change vs the comparison period. goodWhenUp: true / false (costs) / null (neutral, e.g. stock).
+// kind: "money" | "pp" (margin, percentage points)
+function deltaHtml(prev, key, goodWhenUp = true, kind = "money") {
+  if (!prev) return "";
+  if (!prev.totals.has_data && key !== "stock_value") return `<div class="delta muted">в прошлом периоде данных нет</div>`;
+  const cur = state.dashboard.totals[key], was = prev.totals[key];
+  if (cur == null || was == null) return "";
+  const diff = Math.round((cur - was) * 100) / 100;
+  if (diff === 0) return `<div class="delta muted">= без изменений к прошлому периоду</div>`;
+  const tone = goodWhenUp === null ? "muted" : (diff > 0) === goodWhenUp ? "pos" : "neg";
+  const arrow = diff > 0 ? "▲" : "▼";
+  let text;
+  if (kind === "pp") text = `${diff > 0 ? "+" : "−"}${MONEY.format(Math.abs(diff))} п.п.`;
+  else {
+    // percent only against a positive base: "+100%" from a negative or zero value means nothing
+    const rel = was > 0 ? ` (${diff > 0 ? "+" : "−"}${MONEY.format(Math.round(Math.abs(diff / was) * 1000) / 10)}%)` : "";
+    text = `${diff > 0 ? "+" : "−"}${rub(Math.abs(diff))}${rel}`;
+  }
+  return `<div class="delta ${tone}">${arrow} ${text}</div>`;
 }
 
 // ---------------------------------------------------------------- drill-down
@@ -303,16 +339,21 @@ const pnlCols = (labelKey, labelTitle, filterOf) => [
 ];
 
 async function loadOverview() {
-  const d = await api("/api/dashboard?" + qs());
+  const d = await api("/api/dashboard?" + qs(state.compare || {}));
+  state.dashboard = d;
+  const prev = d.previous;
+  $("#compareInfo").innerHTML = prev
+    ? `Изменения на карточках — к периоду ${fmtDate(prev.date_from)} — ${fmtDate(prev.date_to)}`
+    : "Для выбранного периода сравнение не строится";
   const t = d.totals;
   const k = $("#kpis"); k.innerHTML = "";
   k.append(
-    kpi("Прибыль", `<span class="${signCls(t.profit)}">${rub(t.profit)}</span>`, `маржа ${pct(t.margin)}`, () => showBreakdown("profit"), "main"),
-    kpi("Выручка", rub(t.net_revenue), t.returns ? `продажи ${rub(t.gross_revenue)} − возвраты ${rub(t.returns)}` : `${t.sold_qty} шт. продано`, () => showBreakdown("revenue")),
-    kpi("Себестоимость (FIFO)", rub(t.cogs), t.net_revenue ? `${pct(Math.round(t.cogs / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("cogs")),
-    kpi("Расходы площадок", rub(t.expenses), t.net_revenue ? `${pct(Math.round(t.expenses / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("expenses")),
-    kpi("Вложено в остатки", rub(t.stock_value), `${t.stock_qty} шт. по цене закупки, на ${asOfLabel(d.stock)}`, () => switchTab("stock")),
-    kpi("Потери от возвратов", `<span class="${t.returns_loss ? "neg" : ""}">${rub(t.returns_loss)}</span>`, `${t.returned_qty} шт. возвращено, брак ${rub(t.write_offs)}`, () => showBreakdown("returns_loss")),
+    kpi("Прибыль", `<span class="${signCls(t.profit)}">${rub(t.profit)}</span>`, `маржа ${pct(t.margin)}`, () => showBreakdown("profit"), "main", deltaHtml(prev, "profit") + (prev?.totals.has_data ? deltaHtml(prev, "margin", true, "pp").replace("delta", "delta small") : "")),
+    kpi("Выручка", rub(t.net_revenue), t.returns ? `продажи ${rub(t.gross_revenue)} − возвраты ${rub(t.returns)}` : `${t.sold_qty} шт. продано`, () => showBreakdown("revenue"), "", deltaHtml(prev, "net_revenue")),
+    kpi("Себестоимость (FIFO)", rub(t.cogs), t.net_revenue ? `${pct(Math.round(t.cogs / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("cogs"), "", deltaHtml(prev, "cogs", false)),
+    kpi("Расходы площадок", rub(t.expenses), t.net_revenue ? `${pct(Math.round(t.expenses / t.net_revenue * 1000) / 10)} выручки` : "", () => showBreakdown("expenses"), "", deltaHtml(prev, "expenses", false)),
+    kpi("Вложено в остатки", rub(t.stock_value), `${t.stock_qty} шт. по цене закупки, на ${asOfLabel(d.stock)}`, () => switchTab("stock"), "", deltaHtml(prev, "stock_value", null)),
+    kpi("Потери от возвратов", `<span class="${t.returns_loss ? "neg" : ""}">${rub(t.returns_loss)}</span>`, `${t.returned_qty} шт. возвращено, брак ${rub(t.write_offs)}`, () => showBreakdown("returns_loss"), "", deltaHtml(prev, "returns_loss", false)),
   );
 
   // insights: answers to the owner's morning questions in plain words
@@ -482,16 +523,30 @@ async function loadSales() {
   ], rows, { onRow: r => showSale(r.id) }));
 }
 
+function lotBar(r) {
+  const w = (n) => r.quantity ? n / r.quantity * 100 : 0;
+  return `<span class="lot-bar" title="продано ${r.sold_qty} · брак ${r.written_off_qty} · осталось ${r.remaining_qty}">
+    <span class="sold" style="width:${w(r.sold_qty)}%"></span><span class="defect" style="width:${w(r.written_off_qty)}%"></span></span>`;
+}
+
 async function loadPurchases() {
   const rows = await api("/api/purchases?" + qs());
+  const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
   mount("#tblPurchases", table([
     { key: "purchase_date", title: "Дата", l: true, render: r => fmtDate(r.purchase_date) },
     { key: "product", title: "Товар", l: true },
-    { key: "quantity", title: "Кол-во" },
+    { key: "quantity", title: "Закуплено" },
     { key: "unit_cost", title: "Цена закупки", render: r => rub(r.unit_cost) },
     { key: "amount", title: "Сумма", render: r => rub(r.amount) },
-    { key: "sold_qty", title: "Списано в продажи", render: r => `${r.sold_qty} из ${r.quantity}` },
-  ], rows));
+    { key: "sold_qty", title: "Продано", render: r => r.sold_qty + (r.restocked_qty ? ` <span class="muted" title="вернулись с возвратом и снова на складе">(${r.restocked_qty} вернул.)</span>` : "") },
+    { key: "written_off_qty", title: "Брак", render: r => r.written_off_qty || "", cls: r => costCls(r.written_off_qty) },
+    { key: "remaining_qty", title: "Осталось", render: r => r.remaining_qty || `<span class="muted">0</span>` },
+    { key: "remaining", title: "Остаток, ₽", render: r => r.remaining ? rub(r.remaining) : "" },
+    { key: "bar", title: "Судьба партии", l: true, render: lotBar },
+  ], rows, { foot: rows.length ? {
+    purchase_date: "Итого", quantity: sum("quantity"), amount: rub(sum("amount")), sold_qty: sum("sold_qty"),
+    written_off_qty: sum("written_off_qty") || "", remaining_qty: sum("remaining_qty"), remaining: rub(sum("remaining")),
+  } : null }));
 }
 
 const loaders = { overview: loadOverview, returns: loadReturns, stock: loadStock, sales: loadSales, purchases: loadPurchases };
@@ -507,15 +562,41 @@ function switchTab(tab) {
 }
 document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
 
+// ISO date helpers in UTC, so the browser timezone never shifts a day
+const isoToDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const dateToIso = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = isoToDate(s); d.setUTCDate(d.getUTCDate() + n); return dateToIso(d); };
+const monthStart = (s, shift = 0) => { const d = isoToDate(s); return dateToIso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + shift, 1))); };
+const monthEnd = (s, shift = 0) => { const d = isoToDate(s); return dateToIso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + shift + 1, 0))); };
+
+// Each preset defines the period and what to compare it with (null = previous period of the same length)
+function presetRange(preset, today) {
+  switch (preset) {
+    case "this_month": {
+      // month to date vs the same days of the previous month
+      const prevStart = monthStart(today, -1);
+      const sameDay = addDays(prevStart, isoToDate(today).getUTCDate() - 1);
+      return { from: monthStart(today), to: today, compare: { compare_from: prevStart, compare_to: sameDay < monthEnd(today, -1) ? sameDay : monthEnd(today, -1) } };
+    }
+    case "last_month":
+      return { from: monthStart(today, -1), to: monthEnd(today, -1), compare: { compare_from: monthStart(today, -2), compare_to: monthEnd(today, -2) } };
+    case "7d": return { from: addDays(today, -6), to: today, compare: null };
+    case "30d": return { from: addDays(today, -29), to: today, compare: null };
+    case "all": return { from: state.meta.min_date || today, to: (state.meta.max_date || "") > today ? state.meta.max_date : today, compare: { compare: 0 } };
+  }
+}
+
 function setPreset(preset) {
   document.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", c.dataset.preset === preset));
-  if (preset === "month") { $("#dateFrom").value = "2026-12-01"; $("#dateTo").value = "2026-12-31"; }
-  if (preset === "all") { $("#dateFrom").value = state.meta.min_date || ""; $("#dateTo").value = state.meta.max_date || ""; }
+  const r = presetRange(preset, state.meta.today);
+  $("#dateFrom").value = r.from; $("#dateTo").value = r.to;
+  state.compare = r.compare;
   refresh();
 }
 document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => setPreset(c.dataset.preset)));
 ["#dateFrom", "#dateTo"].forEach(s => $(s).addEventListener("change", () => {
   document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+  state.compare = null;
   refresh();
 }));
 
@@ -541,9 +622,7 @@ function fillForms() {
   const products = state.meta.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
   document.querySelectorAll("select[name=product_id]").forEach(s => s.innerHTML = products);
   document.querySelector("select[name=marketplace]").innerHTML = state.meta.marketplaces.map(m => `<option value="${m.code}">${esc(m.name)}</option>`).join("");
-  // local date (toISOString() is UTC and gives yesterday after midnight in Moscow); operations cannot be in the future
-  const now = new Date();
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const today = state.meta.today;  // server date: operations cannot be in the future
   document.querySelectorAll("input[type=date][name]").forEach(i => { i.max = today; if (!i.value) i.value = today; });
 }
 $("#saleFormToggle").addEventListener("click", () => {
@@ -557,21 +636,43 @@ $("#syncBtn").addEventListener("click", async () => {
     const lines = results.map(r => `${r.marketplace.toUpperCase()}: новых ${r.inserted}, обновлено ${r.updated}, без изменений ${r.unchanged}` +
       (r.errors.length ? `\n  ⚠ ${r.errors.join("\n  ⚠ ")}` : ""));
     toast("Синхронизация завершена\n" + lines.join("\n"), results.some(r => r.status !== "success"));
-    state.meta = await api("/api/meta");
+    await reloadMeta();
     await refresh();
   } catch (e) { toast(e.message, true); }
 });
 $("#resetBtn").addEventListener("click", async () => {
   if (!confirm("Удалить все изменения и вернуть исходные данные задания?")) return;
   await api("/api/reset", { method: "POST" });
-  state.meta = await api("/api/meta");
+  await reloadMeta();
   toast("Данные сброшены к исходным.");
   await refresh();
 });
 
-(async () => {
+const SYNC_STALE_HOURS = 24;
+function renderSyncInfo() {
+  const parts = [];
+  let stale = false;
+  for (const s of state.meta.sync) {
+    if (!s.last_success_at) { parts.push(`${esc(s.name)}: не загружались`); stale = true; continue; }
+    const at = new Date(s.last_success_at.replace(" ", "T") + "Z");
+    const hours = (Date.now() - at) / 36e5;
+    if (hours > SYNC_STALE_HOURS || s.last_status === "failed") stale = true;
+    const when = at.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    parts.push(`${esc(s.name)}: ${when}${s.last_status === "failed" ? " (последняя попытка — ошибка)" : ""}`);
+  }
+  const el = $("#syncInfo");
+  el.className = "sync-info" + (stale ? " stale" : "");
+  el.innerHTML = `${stale ? "⚠ " : ""}Данные площадок: ${parts.join(" · ")}`;
+  el.title = stale ? `Данные старше ${SYNC_STALE_HOURS} ч или не загружались — цифры могут быть неполными` : "";
+}
+async function reloadMeta() {
   state.meta = await api("/api/meta");
-  setPreset("month");
+  renderSyncInfo();
+}
+
+(async () => {
+  await reloadMeta();
+  setPreset("this_month");
   fillForms();
 })();
 </script>

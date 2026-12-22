@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
-from app import db, operations, reports
+from app import clock, db, operations, reports
 from app.fifo import LedgerError
 from app.integrations.sync import run_sync
 from app.models import PurchaseIn, SaleIn
@@ -41,11 +41,24 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             " SELECT purchase_date AS d FROM purchases UNION ALL SELECT sale_date FROM sales"
             " UNION ALL SELECT return_date FROM returns)"
         ).fetchone()
-        return {"products": products, "marketplaces": marketplaces, **dict(bounds)}
+        sync = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT m.code, m.name,"
+                " (SELECT MAX(b.finished_at) FROM import_batches b"
+                "   WHERE b.marketplace_id = m.id AND b.status = 'success') AS last_success_at,"
+                " (SELECT b.status FROM import_batches b WHERE b.marketplace_id = m.id"
+                "   ORDER BY b.id DESC LIMIT 1) AS last_status"
+                " FROM marketplaces m ORDER BY m.id"
+            )
+        ]
+        return {"products": products, "marketplaces": marketplaces, "sync": sync,
+                "today": clock.today().isoformat(), **dict(bounds)}
 
     @app.get("/api/dashboard")
-    def dashboard(date_from: str = FROM, date_to: str = TO, conn=Conn):
-        return reports.dashboard(conn, date_from, date_to)
+    def dashboard(date_from: str = FROM, date_to: str = TO, compare_from: str | None = None,
+                  compare_to: str | None = None, compare: bool = True, conn=Conn):
+        return reports.dashboard(conn, date_from, date_to, compare_from, compare_to, compare)
 
     @app.get("/api/returns-report")
     def returns_report(date_from: str = FROM, date_to: str = TO, conn=Conn):

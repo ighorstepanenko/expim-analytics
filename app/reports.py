@@ -6,7 +6,7 @@ Amounts are kept in kopecks inside SQL and converted to rubles at the edge
 
 import re
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from functools import cache
 
 from app import clock, db, ledger
@@ -134,17 +134,45 @@ def stock(conn: sqlite3.Connection, date_to: str) -> dict:
     }
 
 
-def dashboard(conn: sqlite3.Connection, date_from: str, date_to: str) -> dict:
-    rows = pnl_rows(conn, date_from, date_to)
-    returns = returns_report(conn, date_from, date_to)
+def previous_period(date_from: str, date_to: str) -> tuple[str, str] | None:
+    """Period of the same length right before the given one (None for open-ended periods)."""
+    try:
+        start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+    except ValueError:
+        return None
+    length = (end - start).days + 1
+    if start.year < 2000 or end.year > 2100 or length <= 0:
+        return None
+    prev_end = start - timedelta(days=1)
+    return (prev_end - timedelta(days=length - 1)).isoformat(), prev_end.isoformat()
+
+
+def _totals(conn: sqlite3.Connection, date_from: str, date_to: str, rows: list[dict] | None = None) -> dict:
+    rows = pnl_rows(conn, date_from, date_to) if rows is None else rows
     stock_data = stock(conn, date_to)
     totals = to_rub(_sum(rows))
     totals["stock_value"] = stock_data["value"]
     totals["stock_qty"] = stock_data["quantity"]
-    totals["returns_loss"] = returns["summary"]["losses"]["total"]
+    totals["returns_loss"] = returns_report(conn, date_from, date_to)["summary"]["losses"]["total"]
+    totals["has_data"] = bool(rows)
+    return totals
+
+
+def dashboard(conn: sqlite3.Connection, date_from: str, date_to: str,
+              compare_from: str | None = None, compare_to: str | None = None, compare: bool = True) -> dict:
+    rows = pnl_rows(conn, date_from, date_to)
+    stock_data = stock(conn, date_to)
+    totals = _totals(conn, date_from, date_to, rows)
+
+    compare_range = (compare_from, compare_to) if compare_from and compare_to else previous_period(date_from, date_to)
+    previous = None
+    if compare_range and compare:
+        previous = {"date_from": compare_range[0], "date_to": compare_range[1], "totals": _totals(conn, *compare_range)}
+
     return {
         "period": {"date_from": date_from, "date_to": date_to},
         "totals": totals,
+        "previous": previous,
         "by_product": [to_rub(g) for g in _group(rows, ("product_id", "product"))],
         "by_marketplace": [to_rub(g) for g in _group(rows, ("marketplace", "marketplace_name"))],
         "rows": [to_rub({**r, "margin": _margin(r["profit_kop"], r["net_revenue_kop"])}) for r in rows],

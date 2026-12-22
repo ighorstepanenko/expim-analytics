@@ -117,11 +117,26 @@ ORDER BY s.sale_date DESC, s.id DESC;
 
 
 -- name: purchases_list
+-- What happened to each lot: quantity = net sold + written off + remaining.
+-- Shipped counts every shipment (a restocked unit sold again counts twice), restocked units come back to the lot.
+WITH lot_moves AS (
+    SELECT pu.id,
+           COALESCE((SELECT SUM(fa.quantity) FROM fifo_allocations fa WHERE fa.purchase_id = pu.id), 0) AS shipped_qty,
+           COALESCE((SELECT SUM(rc.quantity) FROM return_costs rc JOIN returns r ON r.id = rc.return_id
+                     WHERE rc.purchase_id = pu.id AND r.disposition = 'restock'), 0) AS restocked_qty,
+           COALESCE((SELECT SUM(rc.quantity) FROM return_costs rc JOIN returns r ON r.id = rc.return_id
+                     WHERE rc.purchase_id = pu.id AND r.disposition = 'write_off'), 0) AS written_off_qty
+    FROM purchases pu
+)
 SELECT pu.id, pu.purchase_date, pu.source, p.id AS product_id, p.name AS product,
        pu.quantity, pu.unit_cost_kop, pu.quantity * pu.unit_cost_kop AS amount_kop,
-       COALESCE((SELECT SUM(fa.quantity) FROM fifo_allocations fa
-                 WHERE fa.purchase_id = pu.id AND fa.via_return_id IS NULL), 0) AS sold_qty
+       lm.shipped_qty - lm.restocked_qty - lm.written_off_qty AS sold_qty,
+       lm.restocked_qty,
+       lm.written_off_qty,
+       pu.quantity - lm.shipped_qty + lm.restocked_qty AS remaining_qty,
+       (pu.quantity - lm.shipped_qty + lm.restocked_qty) * pu.unit_cost_kop AS remaining_kop
 FROM purchases pu
+JOIN lot_moves lm ON lm.id = pu.id
 JOIN products p ON p.id = pu.product_id
 WHERE pu.purchase_date BETWEEN :date_from AND :date_to
   AND (:product_id IS NULL OR p.id = :product_id)

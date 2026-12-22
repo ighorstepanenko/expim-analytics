@@ -104,3 +104,36 @@ def test_sync_imports_returns_idempotently(client):
     returns = client.get("/api/returns-report", params=PERIOD).json()["summary"]
     assert returns["returned_qty"] == 2
     assert returns["losses"] == {"return_logistics": 130, "write_offs": 1000, "sunk_sale_expenses": 520, "total": 1650}
+
+
+def test_purchase_lots_show_what_happened_to_each_unit(client):
+    client.post("/api/sync")
+    lots = {(p["product"], p["purchase_date"]): p for p in client.get("/api/purchases", params=PERIOD).json()}
+
+    b = lots[("Товар Б", "2026-12-04")]  # 5 bought, 2 sold, 1 came back to stock
+    assert (b["sold_qty"], b["restocked_qty"], b["written_off_qty"], b["remaining_qty"]) == (1, 1, 0, 4)
+    a2 = lots[("Товар А", "2026-12-03")]  # 3 bought, 2 sold, 1 of them returned as defect
+    assert (a2["sold_qty"], a2["written_off_qty"], a2["remaining_qty"], a2["remaining"]) == (1, 1, 1, 1000)
+    for lot in lots.values():
+        assert lot["sold_qty"] + lot["written_off_qty"] + lot["remaining_qty"] == lot["quantity"]
+
+
+def test_dashboard_compares_with_previous_period(client):
+    data = client.get("/api/dashboard", params={"date_from": "2026-12-06", "date_to": "2026-12-07"}).json()
+    prev = data["previous"]
+    assert (prev["date_from"], prev["date_to"]) == ("2026-12-04", "2026-12-05")
+    assert prev["totals"]["net_revenue"] == 3000          # Ozon sale of 05.12
+    assert data["totals"]["net_revenue"] == 1500 + 2400
+
+    custom = client.get("/api/dashboard", params={**PERIOD, "compare_from": "2026-11-01", "compare_to": "2026-11-30"}).json()
+    assert custom["previous"]["totals"]["has_data"] is False
+
+    assert client.get("/api/dashboard", params={**PERIOD, "compare": 0}).json()["previous"] is None
+
+
+def test_meta_reports_last_sync_per_marketplace(client):
+    before = {s["code"]: s["last_success_at"] for s in client.get("/api/meta").json()["sync"]}
+    assert before == {"ozon": None, "wb": None}
+    client.post("/api/sync")
+    after = client.get("/api/meta").json()["sync"]
+    assert all(s["last_success_at"] and s["last_status"] == "success" for s in after)
