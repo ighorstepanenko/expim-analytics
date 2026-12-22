@@ -65,6 +65,8 @@
   .modal-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
   .card-head h2 { margin: 0; }
+  .manual-panel { background: #f7f9fa; border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  .manual-panel p { margin: 0 0 10px; font-size: 13px; }
   .lot-row td { background: #fafbfc; color: var(--muted); font-size: 13px; }
   .lot-row td:first-child { padding-left: 28px; }
   .share { display: inline-block; width: 60px; height: 6px; background: #eef1f4; border-radius: 3px; margin-right: 8px; vertical-align: middle; overflow: hidden; }
@@ -128,7 +130,12 @@
 
   <!-- SALES -->
   <section id="tab-sales" class="hidden">
-    <div class="card"><h2>Добавить продажу</h2>
+    <div class="card">
+      <div class="card-head"><h2>Продажи <small>· клик — детализация расчёта</small></h2>
+        <button id="saleFormToggle" class="ghost">+ Добавить продажу вручную</button></div>
+      <div id="saleFormPanel" class="manual-panel hidden">
+        <p class="muted">В рабочей системе продажи загружаются из API Ozon и Wildberries (кнопка «Синхронизировать»).
+          Ручной ввод — для проверки расчётов и корректировок; такие продажи помечаются как «ручной ввод».</p>
       <form class="inline" id="saleForm">
         <label>Площадка<select name="marketplace" required></select></label>
         <label>Товар<select name="product_id" required></select></label>
@@ -140,7 +147,7 @@
         <label>Реклама, ₽<input type="number" name="ads" min="0" step="0.01" value="0"></label>
         <button class="primary">Добавить</button>
       </form></div>
-    <div class="card"><h2>Продажи <small>· клик — детализация расчёта</small></h2><div id="tblSales"></div></div>
+      <div id="tblSales"></div></div>
   </section>
 
   <!-- PURCHASES -->
@@ -532,9 +539,15 @@ function fillForms() {
   const products = state.meta.products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
   document.querySelectorAll("select[name=product_id]").forEach(s => s.innerHTML = products);
   document.querySelector("select[name=marketplace]").innerHTML = state.meta.marketplaces.map(m => `<option value="${m.code}">${esc(m.name)}</option>`).join("");
-  const today = period().date_to < "9999" ? period().date_to : new Date().toISOString().slice(0, 10);
-  document.querySelectorAll("input[type=date][name]").forEach(i => { if (!i.value) i.value = today; });
+  // local date (toISOString() is UTC and gives yesterday after midnight in Moscow); operations cannot be in the future
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  document.querySelectorAll("input[type=date][name]").forEach(i => { i.max = today; if (!i.value) i.value = today; });
 }
+$("#saleFormToggle").addEventListener("click", () => {
+  const hidden = $("#saleFormPanel").classList.toggle("hidden");
+  $("#saleFormToggle").textContent = hidden ? "+ Добавить продажу вручную" : "Скрыть форму";
+});
 
 $("#syncBtn").addEventListener("click", async () => {
   try {
