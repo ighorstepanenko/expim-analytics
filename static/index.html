@@ -616,6 +616,20 @@ function setPreset(preset) {
   refresh();
 }
 document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => setPreset(c.dataset.preset)));
+
+// Open "this month"; if it has no operations yet (e.g. the prototype is opened after the test data month),
+// open the month of the latest data instead, so the first screen is never empty.
+function openInitialPeriod() {
+  const { today, max_date } = state.meta;
+  if (!max_date || max_date >= monthStart(today)) return setPreset("this_month");
+  document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+  $("#dateFrom").value = monthStart(max_date);
+  $("#dateTo").value = monthEnd(max_date);
+  state.compare = { compare_from: monthStart(max_date, -1), compare_to: monthEnd(max_date, -1) };
+  const month = isoToDate(max_date).toLocaleString("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
+  toast(`В текущем месяце операций нет — открыт ${month}, месяц последних данных.`);
+  refresh();
+}
 ["#dateFrom", "#dateTo"].forEach(s => $(s).addEventListener("change", () => {
   document.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
   state.compare = null;
@@ -696,7 +710,7 @@ async function reloadMeta() {
 
 (async () => {
   await reloadMeta();
-  setPreset("this_month");
+  openInitialPeriod();
   fillForms();
 })();
 </script>

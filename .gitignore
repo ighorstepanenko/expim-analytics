@@ -7,3 +7,4 @@ data/*.db
 .ruff_cache/
 # working notes, not part of the submission
 docs/plan.md
+.idea/
