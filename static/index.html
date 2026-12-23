@@ -87,6 +87,15 @@
   .lot-bar .sold { background: var(--accent); } .lot-bar .defect { background: var(--neg); }
   .legend { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; }
   .legend.sold { background: var(--accent); } .legend.defect { background: var(--neg); } .legend.left { background: #dfe9e6; }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--text); }
+  th.sorted { color: var(--text); font-weight: 600; }
+  .filters { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+  .filters label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--text); padding-bottom: 7px; }
+  .filters select, .filters input[type=search] { min-width: 150px; }
+  .filter-count { font-size: 12px; color: var(--muted); padding-bottom: 8px; margin-left: auto; }
+  button.small { padding: 4px 8px; font-size: 12px; margin-bottom: 4px; }
   .manual-panel { background: #f7f9fa; border: 1px dashed var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
   .manual-panel p { margin: 0 0 10px; font-size: 13px; }
   .stock-table { table-layout: fixed; min-width: 860px; }
@@ -150,7 +159,7 @@
       <div class="card"><h2>По товарам</h2><div id="tblReturnsProducts"></div></div>
       <div class="card"><h2>По площадкам</h2><div id="tblReturnsMarketplaces"></div></div>
     </div>
-    <div class="card"><h2>Возвраты <small>· клик — исходная продажа</small></h2><div id="tblReturns"></div></div>
+    <div class="card"><h2>Возвраты <small>· клик — исходная продажа</small></h2><div id="returnsFilters" class="filters"></div><div id="tblReturns"></div></div>
   </section>
 
   <!-- STOCK -->
@@ -181,6 +190,7 @@
         <label>Реклама, ₽<input type="number" name="ads" min="0" step="0.01" value="0"></label>
         <button class="primary">Добавить</button>
       </form></div>
+      <div id="salesFilters" class="filters"></div>
       <div id="tblSales"></div></div>
   </section>
 
@@ -194,7 +204,7 @@
         <label>Цена закупки, ₽<input type="number" name="unit_cost" min="0" step="0.01" required></label>
         <button class="primary">Добавить</button>
       </form></div>
-    <div class="card"><h2>Поступления (партии) <small>· <span class="legend sold"></span>продано <span class="legend defect"></span>брак <span class="legend left"></span>на складе</small></h2><div id="tblPurchases"></div></div>
+    <div class="card"><h2>Поступления (партии) <small>· <span class="legend sold"></span>продано <span class="legend defect"></span>брак <span class="legend left"></span>на складе</small></h2><div id="purchasesFilters" class="filters"></div><div id="tblPurchases"></div></div>
   </section>
 </main>
 
@@ -235,8 +245,38 @@ function toast(msg, error = false) {
   clearTimeout(t._timer); t._timer = setTimeout(() => t.classList.add("hidden"), error ? 7000 : 5000);
 }
 
-function table(cols, rows, { foot, onRow } = {}) {
-  const head = cols.map(c => `<th class="${c.l ? "l" : ""}">${c.title}</th>`).join("");
+// Sorting: click a header (numbers start from the largest, text from А), click again to reverse.
+// Sort order is kept per table id across reloads. Nulls always go last.
+state.sort = {};
+const sortValueOf = (c, r) => c.sortValue ? c.sortValue(r) : r[c.key];
+function compareValues(a, b) {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return String(a).localeCompare(String(b), "ru", { numeric: true });
+}
+function sortRows(cols, rows, sort) {
+  const col = sort && cols.find(c => c.key === sort.key);
+  if (!col) return rows;
+  return [...rows].sort((x, y) => {
+    const a = sortValueOf(col, x), b = sortValueOf(col, y);
+    if (a == null || a === "") return b == null || b === "" ? 0 : 1;
+    if (b == null || b === "") return -1;
+    return compareValues(a, b) * (sort.dir === "asc" ? 1 : -1);
+  });
+}
+
+function table(cols, rows, opts = {}) {
+  const { foot, onRow, id, empty = "Нет данных за период" } = opts;
+  const sort = id ? state.sort[id] : null;
+  const sortable = (c) => id && c.sort !== false;
+  const head = cols.map(c => {
+    const active = sort && sort.key === c.key;
+    const arrow = active ? (sort.dir === "asc" ? " ▲" : " ▼") : "";
+    const cls = [c.l ? "l" : "", sortable(c) ? "sortable" : "", active ? "sorted" : ""].join(" ");
+    const aria = active ? ` aria-sort="${sort.dir === "asc" ? "ascending" : "descending"}"` : "";
+    return `<th class="${cls}" ${sortable(c) ? `data-sort="${c.key}" title="Сортировать"` : ""}${aria}>${c.title}${arrow}</th>`;
+  }).join("");
+  const original = rows;
+  rows = sortRows(cols, rows, sort);
   const body = rows.map((r, i) => `<tr data-i="${i}" class="${onRow ? "click" : ""}">${cols.map(c => {
     const v = c.render ? c.render(r) : esc(r[c.key]);
     const cls = [c.l ? "l" : "", c.cls ? c.cls(r) : "", c.drill ? "link" : ""].join(" ");
@@ -244,7 +284,7 @@ function table(cols, rows, { foot, onRow } = {}) {
   }).join("")}</tr>`).join("");
   const footer = foot ? `<tfoot><tr>${cols.map(c => `<td class="${c.l ? "l" : ""}">${foot[c.key] ?? ""}</td>`).join("")}</tr></tfoot>` : "";
   const el = document.createElement("div");
-  el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length}" class="muted l">Нет данных за период</td></tr>`}</tbody>${footer}</table>`;
+  el.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length}" class="muted l">${empty}</td></tr>`}</tbody>${footer}</table>`;
   el.querySelectorAll("tbody tr[data-i]").forEach(tr => {
     const row = rows[+tr.dataset.i];
     tr.querySelectorAll("td[data-drill]").forEach(td => td.addEventListener("click", (e) => {
@@ -253,8 +293,51 @@ function table(cols, rows, { foot, onRow } = {}) {
     }));
     if (onRow) tr.addEventListener("click", () => onRow(row));
   });
+  el.querySelectorAll("th[data-sort]").forEach(th => th.addEventListener("click", () => {
+    const key = th.dataset.sort, col = cols.find(c => c.key === key);
+    const cur = state.sort[id];
+    const sample = rows.map(r => sortValueOf(col, r)).find(v => v != null && v !== "");
+    const firstDir = typeof sample === "number" ? "desc" : "asc";
+    state.sort[id] = { key, dir: cur && cur.key === key ? (cur.dir === "asc" ? "desc" : "asc") : firstDir };
+    el.replaceWith(table(cols, original, opts));
+  }));
   return el;
 }
+
+// ---------- filters above a table: selects, search, checkboxes; values kept in state.filters[name]
+state.filters = {};
+function renderFilters(name, sel, defs, onChange) {
+  const f = (state.filters[name] ??= Object.fromEntries(defs.map(d => [d.key, d.type === "check" ? false : ""])));
+  const box = $(sel);
+  box.innerHTML = defs.map(d => {
+    if (d.type === "select") {
+      const options = d.options.map(([v, l]) => `<option value="${esc(v)}" ${String(f[d.key]) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("");
+      return `<label>${d.label}<select data-k="${d.key}"><option value="">Все</option>${options}</select></label>`;
+    }
+    if (d.type === "search") return `<label>${d.label}<input type="search" data-k="${d.key}" placeholder="${esc(d.placeholder || "")}" value="${esc(f[d.key])}"></label>`;
+    return `<label class="check"><input type="checkbox" data-k="${d.key}" ${f[d.key] ? "checked" : ""}> ${d.label}</label>`;
+  }).join("") + `<span class="filter-count" data-count></span><button type="button" class="ghost small" data-reset>Сбросить фильтры</button>`;
+  box.querySelectorAll("[data-k]").forEach(el => el.addEventListener(el.type === "search" ? "input" : "change", () => {
+    f[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value;
+    onChange();
+  }));
+  box.querySelector("[data-reset]").addEventListener("click", () => {
+    delete state.filters[name];
+    renderFilters(name, sel, defs, onChange);
+    onChange();
+  });
+}
+const filterEmpty = (name, total) => total && Object.values(state.filters[name] || {}).some(Boolean)
+  ? "Ничего не найдено — измените или сбросьте фильтры" : "Нет данных за период";
+function showFilterCount(sel, name, shown, total) {
+  const active = Object.values(state.filters[name] || {}).some(Boolean);
+  const box = $(sel);
+  box.querySelector("[data-count]").textContent = active ? `Показано ${shown} из ${total}` : `Всего: ${total}`;
+  box.querySelector("[data-reset]").classList.toggle("hidden", !active);
+}
+const productOptions = () => state.meta.products.map(p => [p.id, p.name]);
+const marketplaceOptions = () => state.meta.marketplaces.map(m => [m.code, m.name]);
+const textMatch = (value, q) => !q || String(value ?? "").toLowerCase().includes(q.trim().toLowerCase());
 const mount = (sel, el) => { const c = $(sel); c.innerHTML = ""; c.appendChild(el); };
 
 function chart(id, config) {
@@ -396,13 +479,13 @@ async function loadOverview() {
 
   const totalRow = { ...t, product: "Итого", marketplace_name: "Итого" };
   const foot = (labelKey) => Object.fromEntries(pnlCols(labelKey, "", () => ({})).map(c => [c.key, c.key === labelKey ? "Итого" : c.key === "sold_qty" ? t.sold_qty : c.key === "margin" ? pct(t.margin) : rub(totalRow[c.key])]));
-  mount("#tblProducts", table(pnlCols("product", "Товар", r => ({ product_id: r.product_id })), prods, { foot: foot("product") }));
-  mount("#tblMarketplaces", table(pnlCols("marketplace_name", "Площадка", r => ({ marketplace: r.marketplace })), mps, { foot: foot("marketplace_name") }));
+  mount("#tblProducts", table(pnlCols("product", "Товар", r => ({ product_id: r.product_id })), prods, { foot: foot("product"), id: "products" }));
+  mount("#tblMarketplaces", table(pnlCols("marketplace_name", "Площадка", r => ({ marketplace: r.marketplace })), mps, { foot: foot("marketplace_name"), id: "marketplaces" }));
   mount("#tblRows", table([
     { key: "product", title: "Товар", l: true },
-    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    { key: "marketplace", title: "Площадка", l: true, sortValue: r => r.marketplace_name, render: r => mpBadge(r.marketplace, r.marketplace_name) },
     ...pnlCols("product", "", r => ({ product_id: r.product_id, marketplace: r.marketplace })).slice(1),
-  ], d.rows));
+  ], d.rows, { id: "pnlRows" }));
 
   const bar = (labels, values) => ({
     type: "bar",
@@ -427,11 +510,11 @@ async function loadOverview() {
     { key: "marketplace_name", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
     ...EXPENSE_TYPES.map(([key, label]) => ({ key, title: label, render: r => rub(r[key]), cls: r => costCls(r[key]), drill: r => showBreakdown("expenses", { marketplace: r.marketplace, expense_type: key }, `${label}, ${r.marketplace_name}`) })),
     { key: "expenses", title: "Всего", render: r => rub(r.expenses), cls: r => costCls(r.expenses), drill: r => showBreakdown("expenses", { marketplace: r.marketplace }, r.marketplace_name) },
-    { key: "share", title: "% выручки", render: r => r.net_revenue > 0 ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10)
+    { key: "share", title: "% выручки", sortValue: r => r.net_revenue > 0 ? r.expenses / r.net_revenue : null, render: r => r.net_revenue > 0 ? pct(Math.round(r.expenses / r.net_revenue * 1000) / 10)
       : `<span class="muted" title="Чистая выручка за период ${rub(r.net_revenue)}: все продажи вернулись, поэтому долю посчитать нельзя. Расходы при этом понесены.">нет выручки</span>` },
   ];
   mount("#tblExpenses", table(expCols, [...mps].sort((a, b) => b.expenses - a.expenses),
-    { foot: { marketplace_name: "Итого", ...Object.fromEntries(EXPENSE_TYPES.map(([k]) => [k, rub(t[k])])), expenses: rub(t.expenses), share: t.net_revenue ? pct(Math.round(t.expenses / t.net_revenue * 1000) / 10) : "—" } }));
+    { id: "expenses", foot: { marketplace_name: "Итого", ...Object.fromEntries(EXPENSE_TYPES.map(([k]) => [k, rub(t[k])])), expenses: rub(t.expenses), share: t.net_revenue ? pct(Math.round(t.expenses / t.net_revenue * 1000) / 10) : "—" } }));
 }
 
 // ---------------------------------------------------------------- returns
@@ -454,22 +537,39 @@ async function loadReturns() {
     { key: "rate_qty", title: "Доля, шт.", render: r => pct(r.rate_qty), cls: r => r.rate_qty >= 20 ? "neg" : "" },
     { key: "returns", title: "Сумма возвратов", render: r => rub(r.returns) },
     { key: "written_off_qty", title: "Брак, шт." },
-    { key: "losses", title: "Потери", render: r => rub(r.losses.total), cls: r => r.losses.total ? "neg" : "", drill: r => showBreakdown("returns_loss", filterOf(r), r.name) },
+    { key: "losses", title: "Потери", sortValue: r => r.losses.total, render: r => rub(r.losses.total), cls: r => r.losses.total ? "neg" : "", drill: r => showBreakdown("returns_loss", filterOf(r), r.name) },
   ];
-  mount("#tblReturnsProducts", table(cols("product", r => ({ product_id: r.product_id })), d.by_product));
-  mount("#tblReturnsMarketplaces", table(cols("marketplace", r => ({ marketplace: r.marketplace })), d.by_marketplace));
+  mount("#tblReturnsProducts", table(cols("product", r => ({ product_id: r.product_id })), d.by_product, { id: "returnsByProduct" }));
+  mount("#tblReturnsMarketplaces", table(cols("marketplace", r => ({ marketplace: r.marketplace })), d.by_marketplace, { id: "returnsByMarketplace" }));
+  state.returnItems = d.items;
+  renderFilters("returns", "#returnsFilters", [
+    { key: "marketplace", label: "Площадка", type: "select", options: marketplaceOptions() },
+    { key: "product", label: "Товар", type: "select", options: productOptions() },
+    { key: "disposition", label: "Судьба товара", type: "select", options: Object.entries(DISPOSITION) },
+    { key: "q", label: "Поиск", type: "search", placeholder: "продажа или причина" },
+  ], renderReturnItems);
+  renderReturnItems();
+}
+
+function renderReturnItems() {
+  const f = state.filters.returns, all = state.returnItems;
+  const items = all.filter(r => (!f.marketplace || r.marketplace === f.marketplace)
+    && (!f.product || String(r.product_id) === f.product)
+    && (!f.disposition || r.disposition === f.disposition)
+    && (textMatch(r.sale_external_id, f.q) || textMatch(r.reason, f.q)));
+  showFilterCount("#returnsFilters", "returns", items.length, all.length);
   mount("#tblReturns", table([
     { key: "return_date", title: "Дата", l: true, render: r => fmtDate(r.return_date) },
-    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    { key: "marketplace", title: "Площадка", l: true, sortValue: r => r.marketplace_name, render: r => mpBadge(r.marketplace, r.marketplace_name) },
     { key: "product", title: "Товар", l: true },
-    { key: "sale_external_id", title: "Продажа", l: true, render: r => `${esc(r.sale_external_id || "#" + r.sale_id)} от ${fmtDate(r.sale_date)}` },
+    { key: "sale_external_id", title: "Продажа", l: true, sortValue: r => r.sale_date, render: r => `${esc(r.sale_external_id || "#" + r.sale_id)} от ${fmtDate(r.sale_date)}` },
     { key: "quantity", title: "Шт." },
-    { key: "disposition", title: "Судьба товара", l: true, render: r => `<span class="badge ${r.disposition}">${DISPOSITION[r.disposition]}</span>` },
+    { key: "disposition", title: "Судьба товара", l: true, sortValue: r => DISPOSITION[r.disposition], render: r => `<span class="badge ${r.disposition}">${DISPOSITION[r.disposition]}</span>` },
     { key: "reason", title: "Причина", l: true },
     { key: "revenue_reversed", title: "Выручка назад", render: r => rub(r.revenue_reversed) },
     { key: "return_logistics", title: "Обр. логистика", render: r => rub(r.return_logistics), cls: r => costCls(r.return_logistics) },
     { key: "loss", title: "Потери", render: r => rub(r.loss), cls: () => "neg" },
-  ], d.items, { onRow: r => showSale(r.sale_id) }));
+  ], items, { onRow: r => showSale(r.sale_id), id: "returnItems", empty: filterEmpty("returns", all.length) }));
 }
 
 // ---------------------------------------------------------------- stock
@@ -493,13 +593,24 @@ async function loadStock() {
 function renderStockTable() {
   const d = state.stock;
   const q = ($("#stockSearch").value || "").trim().toLowerCase();
-  const products = d.products.filter(p => !q || p.product.toLowerCase().includes(q));
+  const stockCols = [
+    { key: "product", title: "Товар", l: true },
+    { key: "quantity", title: "Кол-во" },
+    { key: "avg_cost", title: "Средняя цена закупки" },
+    { key: "value", title: "Стоимость" },
+    { key: "share", title: "Доля остатков", sortValue: p => p.value },
+    { key: "lots", title: "Партий", sortValue: p => p.lots.length },
+    { key: "oldest_purchase_date", title: "Старейшая партия", l: true, sortValue: p => p.max_age_days },
+  ];
+  const products = sortRows(stockCols, d.products.filter(p => !q || p.product.toLowerCase().includes(q)), state.sort.stock);
   state.stockOpen ??= new Set();
   // fixed column widths: expanding lots (long labels with badges) must not shift the columns
   let html = `<table class="stock-table"><colgroup><col style="width:28%"><col style="width:8%"><col style="width:15%">
     <col style="width:12%"><col style="width:16%"><col style="width:7%"><col style="width:14%"></colgroup>
-    <thead><tr><th class="l">Товар</th><th>Кол-во</th><th>Средняя цена закупки</th><th>Стоимость</th>
-    <th>Доля остатков</th><th>Партий</th><th class="l">Старейшая партия</th></tr></thead><tbody>`;
+    <thead><tr>${stockCols.map(c => {
+      const s = state.sort.stock, active = s && s.key === c.key;
+      return `<th class="${c.l ? "l" : ""} sortable ${active ? "sorted" : ""}" data-sort="${c.key}" title="Сортировать">${c.title}${active ? (s.dir === "asc" ? " ▲" : " ▼") : ""}</th>`;
+    }).join("")}</tr></thead><tbody>`;
   for (const p of products) {
     const open = state.stockOpen.has(p.product_id);
     const share = d.value ? Math.round(p.value / d.value * 1000) / 10 : 0;
@@ -525,14 +636,40 @@ function renderStockTable() {
     state.stockOpen.has(id) ? state.stockOpen.delete(id) : state.stockOpen.add(id);
     renderStockTable();
   }));
+  box.querySelectorAll("th[data-sort]").forEach(th => th.addEventListener("click", () => {
+    const key = th.dataset.sort, cur = state.sort.stock;
+    const firstDir = key === "product" ? "asc" : "desc";
+    state.sort.stock = { key, dir: cur && cur.key === key ? (cur.dir === "asc" ? "desc" : "asc") : firstDir };
+    renderStockTable();
+  }));
 }
 
 // ---------------------------------------------------------------- operations
 async function loadSales() {
-  const rows = await api("/api/sales?" + qs());
+  state.salesRows = await api("/api/sales?" + qs());
+  renderFilters("sales", "#salesFilters", [
+    { key: "marketplace", label: "Площадка", type: "select", options: marketplaceOptions() },
+    { key: "product", label: "Товар", type: "select", options: productOptions() },
+    { key: "q", label: "ID площадки", type: "search", placeholder: "например, WB-2001" },
+    { key: "returned", label: "с возвратами", type: "check" },
+    { key: "loss", label: "убыточные", type: "check" },
+    { key: "manual", label: "ручной ввод", type: "check" },
+  ], renderSales);
+  renderSales();
+}
+
+function renderSales() {
+  const f = state.filters.sales, all = state.salesRows;
+  const rows = all.filter(r => (!f.marketplace || r.marketplace === f.marketplace)
+    && (!f.product || String(r.product_id) === f.product)
+    && textMatch(r.external_id || "ручной ввод", f.q)
+    && (!f.returned || r.returned_qty > 0)
+    && (!f.loss || r.profit < 0)
+    && (!f.manual || !r.external_id));
+  showFilterCount("#salesFilters", "sales", rows.length, all.length);
   mount("#tblSales", table([
     { key: "sale_date", title: "Дата", l: true, render: r => fmtDate(r.sale_date) },
-    { key: "marketplace", title: "Площадка", l: true, render: r => mpBadge(r.marketplace, r.marketplace_name) },
+    { key: "marketplace", title: "Площадка", l: true, sortValue: r => r.marketplace_name, render: r => mpBadge(r.marketplace, r.marketplace_name) },
     { key: "product", title: "Товар", l: true },
     { key: "external_id", title: "ID площадки", l: true, render: r => esc(r.external_id || "ручной ввод") },
     { key: "quantity", title: "Кол-во" },
@@ -542,7 +679,7 @@ async function loadSales() {
     { key: "expenses", title: "Расходы", render: r => rub(r.expenses), cls: r => costCls(r.expenses) },
     { key: "returned_qty", title: "Возвр.", render: r => r.returned_qty || "" },
     { key: "profit", title: "Прибыль", render: r => rub(r.profit), cls: r => signCls(r.profit) },
-  ], rows, { onRow: r => showSale(r.id) }));
+  ], rows, { onRow: r => showSale(r.id), id: "sales", empty: filterEmpty("sales", all.length) }));
 }
 
 function lotBar(r) {
@@ -552,7 +689,21 @@ function lotBar(r) {
 }
 
 async function loadPurchases() {
-  const rows = await api("/api/purchases?" + qs());
+  state.purchaseRows = await api("/api/purchases?" + qs());
+  renderFilters("purchases", "#purchasesFilters", [
+    { key: "product", label: "Товар", type: "select", options: productOptions() },
+    { key: "in_stock", label: "есть остаток", type: "check" },
+    { key: "defect", label: "есть брак", type: "check" },
+  ], renderPurchases);
+  renderPurchases();
+}
+
+function renderPurchases() {
+  const f = state.filters.purchases, all = state.purchaseRows;
+  const rows = all.filter(r => (!f.product || String(r.product_id) === f.product)
+    && (!f.in_stock || r.remaining_qty > 0)
+    && (!f.defect || r.written_off_qty > 0));
+  showFilterCount("#purchasesFilters", "purchases", rows.length, all.length);
   const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
   mount("#tblPurchases", table([
     { key: "purchase_date", title: "Дата", l: true, render: r => fmtDate(r.purchase_date) },
@@ -564,8 +715,8 @@ async function loadPurchases() {
     { key: "written_off_qty", title: "Брак", render: r => r.written_off_qty || "", cls: r => costCls(r.written_off_qty) },
     { key: "remaining_qty", title: "Осталось", render: r => r.remaining_qty || `<span class="muted">0</span>` },
     { key: "remaining", title: "Остаток, ₽", render: r => r.remaining ? rub(r.remaining) : "" },
-    { key: "bar", title: "Судьба партии", l: true, render: lotBar },
-  ], rows, { foot: rows.length ? {
+    { key: "bar", title: "Судьба партии", l: true, render: lotBar, sort: false },
+  ], rows, { id: "purchases", empty: filterEmpty("purchases", all.length), foot: rows.length ? {
     purchase_date: "Итого", quantity: sum("quantity"), amount: rub(sum("amount")), sold_qty: sum("sold_qty"),
     written_off_qty: sum("written_off_qty") || "", remaining_qty: sum("remaining_qty"), remaining: rub(sum("remaining")),
   } : null }));
